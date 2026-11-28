@@ -30,9 +30,27 @@
     ''} /boot/loader/entries/windows.conf
   '';
 
+  # The menu (NixOS + Windows) only shows when the firmware starts systemd-boot.
+  # Windows puts its own "Windows Boot Manager" first in the firmware boot order
+  # (on install and on some updates), and then the PC goes straight to Windows.
+  # Put "Linux Boot Manager" back first on every rebuild and every NixOS boot;
+  # nothing is written when it already is.
+  system.activationScripts.linuxBootManagerFirst = lib.stringAfter [ "specialfs" ] ''
+    if [ -d /sys/firmware/efi/efivars ]; then
+      efi=${pkgs.efibootmgr}/bin/efibootmgr
+      entries=$($efi 2>/dev/null || true)
+      linux=$(printf '%s\n' "$entries" | sed -n 's/^Boot\([0-9A-Fa-f]\{4\}\)\*\{0,1\} Linux Boot Manager.*/\1/p' | head -n1)
+      order=$(printf '%s\n' "$entries" | sed -n 's/^BootOrder: //p')
+      if [ -n "$linux" ] && [ "''${order%%,*}" != "$linux" ]; then
+        rest=$(printf '%s\n' "$order" | tr ',' '\n' | grep -vix "$linux" | paste -sd, -)
+        $efi -q -o "$linux''${rest:+,$rest}" || true
+      fi
+    fi
+  '';
+
   system.nixos.label = "";
 
-  environment.systemPackages = [ pkgs.sbctl ];
+  environment.systemPackages = [ pkgs.sbctl pkgs.efibootmgr ];
 
   time.hardwareClockInLocalTime = true;
 
