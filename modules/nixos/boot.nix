@@ -35,9 +35,12 @@
   # (on install and on some updates), and then the PC goes straight to Windows.
   # Put "Linux Boot Manager" back first on every rebuild and every NixOS boot;
   # nothing is written when it already is.
+  # Activation runs with a bare PATH, so the tools it uses are given here, in
+  # a subshell so the other activation snippets keep their own PATH.
   system.activationScripts.linuxBootManagerFirst = lib.stringAfter [ "specialfs" ] ''
-    if [ -d /sys/firmware/efi/efivars ]; then
-      efi=${pkgs.efibootmgr}/bin/efibootmgr
+    if [ -d /sys/firmware/efi/efivars ]; then (
+      PATH=${lib.makeBinPath (with pkgs; [ coreutils gnused gnugrep efibootmgr ])}
+      efi=efibootmgr
       entries=$($efi 2>/dev/null || true)
       linux=$(printf '%s\n' "$entries" | sed -n 's/^Boot\([0-9A-Fa-f]\{4\}\)\*\{0,1\} Linux Boot Manager.*/\1/p' | head -n1)
       order=$(printf '%s\n' "$entries" | sed -n 's/^BootOrder: //p')
@@ -45,7 +48,7 @@
         rest=$(printf '%s\n' "$order" | tr ',' '\n' | grep -vix "$linux" | paste -sd, -)
         $efi -q -o "$linux''${rest:+,$rest}" || true
       fi
-    fi
+    ) fi
   '';
 
   system.nixos.label = "";
