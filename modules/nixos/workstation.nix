@@ -101,6 +101,8 @@ in {
     docker-compose
     cifs-utils
     python3
+    # Minecraft Java launcher (Microsoft login, brings its own Java per version).
+    prismlauncher
   ];
 
   # Binaries installed outside Nix (tpcloud's installer puts it here).
