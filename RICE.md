@@ -247,14 +247,15 @@ Every time the wallpaper changes, [matugen](https://github.com/InioX/matugen) re
 Copied from the bar in [binnewbs' Hyprland rice](https://github.com/binnewbs/arch-hyprland) (JaKooLit's "window middle" layout with the "islands" style, with the workspaces moved to the middle in place of the focused window, the network icon dropped, the bluetooth one turned into a popup for connecting devices, a keyboard layout indicator added and a music player instead of the power button): no bar behind the modules, just a row of dark islands floating 6 px from the top, each tinted by the wallpaper. I made it bigger (17 px text) and gave the islands 16 px corners (the windows' 10 px plus 6) instead of the original pills.
 
 ```
- (   Sábado, 24 de Octubre 08:31 ) ( 󰝚  Song · Artist )        ( 1 2 3 4 )        ( ⋯ ) ( 󰂯 ) ( ES ) ( 1 󱅫 ) ( 󰋋 40% )
-   clock                          music player            workspaces         tray  bluetooth  layout notifications audio
+ (   Sábado, 24 de Octubre 08:31 ) ( 󰝚  Song · Artist )        ( 1 2 3 4 )        ( 󰍳 ) ( ⋯ ) ( 󰂯 ) ( ES ) ( 1 󱅫 ) ( 󰋋 40% )
+   clock                          music player            workspaces    minecraft tray bluetooth layout notifications audio
 ```
 
 | Module | Shows | Click |
 |---|---|---|
 | Clock | `  Sábado, 24 de Octubre 08:31`, always date and time, capitalised by a small `waybar-clock` script (waybar's own clock only gives lowercase Spanish names) | Tooltip with the month's calendar |
 | Music player | What's playing: title and artist, 󰏤 and grey when paused; hidden when nothing plays. A custom module (`waybar-media`) built on the popup's `media-info`, not waybar's `mpris` module, because Cider's MPRIS metadata goes empty after skipping a song. `playerctl` follows the player in use through `playerctld` | Left: a wide glass popup centred under the click: small artwork with the title, artist and icon buttons (previous / play-pause / next) beside it, and a full-width progress bar with the times below (a click anywhere else, the bar included, closes it) · middle: play / pause · right: next |
+| Minecraft | 󰍳 | A menu (waybar's own `menu`, like Steam's tray icon): **Diosesmon** starts that Prism Launcher instance (the server's CurseForge modpack, Cobblemon) straight into its server with no launcher window; on a machine without it, it imports the pack's zip from `~/downloads` (put the two mods CurseForge won't hand out next to it, Prism picks them up). **Prism Launcher** opens the launcher. Both go through `hyprctl dispatch exec`: waybar waits on a menu action, so a launcher started directly froze the bar until it quit |
 | Tray | Icons of apps running in the background (Claude, Cider’s in white); hidden when there are none | Each app’s own (Cider: left shows the window, right opens its menu) |
 | Bluetooth | 󰂯, 󰂱 in the accent when something is connected (the tooltip names it), 󰂲 grey when it’s off. A `waybar-bluetooth` script over `bluetoothctl` (bluetooth.nix) | Left: a glass popup like the player’s: an on/off switch and the devices (connected, then paired, then the ones found by a scan that runs while it’s open), each with its icon, state and battery; a click connects it (pairing and trusting it the first time) or disconnects it. Opening it closes the player’s and vice versa · right: turn Bluetooth on or off |
 | Language | `ES` or `EN`, the keyboard layout and the system language at once (see [Language](#-language--es--en)) | Switches both |

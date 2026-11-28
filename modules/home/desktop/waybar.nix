@@ -74,6 +74,57 @@ let
     '';
   };
 
+  # "Diosesmon" from the menu: starts the instance made from the server's
+  # modpack straight into the server. On a machine without it yet, it imports
+  # the pack's CurseForge zip from ~/downloads instead; Prism then picks up the
+  # mods CurseForge won't hand out (downloaded by hand next to the zip).
+  diosesmon = pkgs.writeShellApplication {
+    name = "diosesmon";
+    runtimeInputs = with pkgs; [ prismlauncher libnotify gnugrep coreutils findutils ];
+    text = ''
+      instances="''${XDG_DATA_HOME:-$HOME/.local/share}/PrismLauncher/instances"
+      cfg=$(grep -l '^ManagedPackName=Diosesmon' "$instances"/*/instance.cfg 2>/dev/null | head -n1 || true)
+      if [ -n "$cfg" ]; then
+        exec prismlauncher --launch "$(basename "$(dirname "$cfg")")" --server mc.diosesmon.net
+      fi
+      zip=$(find "$HOME/downloads" -maxdepth 1 -name 'Diosesmon-Official-PRO-*.zip' | sort -V | tail -n1)
+      if [ -n "$zip" ]; then
+        exec prismlauncher --import "$zip"
+      fi
+      if [ "$(cat "$XDG_RUNTIME_DIR/system-language" 2>/dev/null)" = en ]; then
+        msg="Not installed: put the modpack zip (Diosesmon-Official-PRO-*.zip) in ~/downloads."
+      else
+        msg="No está instalado: pon el zip del modpack (Diosesmon-Official-PRO-*.zip) en ~/downloads."
+      fi
+      notify-send -i minecraft "Diosesmon" "$msg"
+      exec prismlauncher
+    '';
+  };
+
+  # Minecraft island: a click opens a menu like Steam's tray icon. "Diosesmon"
+  # starts that instance (the server's CurseForge modpack, Cobblemon) straight
+  # into Vegetta's server, with no launcher window; "Prism Launcher" opens it.
+  minecraftMenu = pkgs.writeText "waybar-minecraft-menu.xml" ''
+    <?xml version="1.0" encoding="UTF-8"?>
+    <interface>
+      <object class="GtkMenu" id="menu">
+        <child>
+          <object class="GtkMenuItem" id="diosesmon">
+            <property name="label">Diosesmon</property>
+          </object>
+        </child>
+        <child>
+          <object class="GtkSeparatorMenuItem" id="separator"/>
+        </child>
+        <child>
+          <object class="GtkMenuItem" id="launcher">
+            <property name="label">Prism Launcher</property>
+          </object>
+        </child>
+      </object>
+    </interface>
+  '';
+
 in {
   home.packages = [ pkgs.nerd-fonts.jetbrains-mono pkgs.playerctl ];
 
@@ -124,7 +175,7 @@ in {
 
       modules-left = [ "custom/clock" "custom/media" ];
       modules-center = [ "hyprland/workspaces" ];
-      modules-right = [ "custom/recording" "tray" "custom/bluetooth" "custom/language" "custom/notifications" "pulseaudio" ];
+      modules-right = [ "custom/recording" "custom/minecraft" "tray" "custom/bluetooth" "custom/language" "custom/notifications" "pulseaudio" ];
 
       "custom/clock" = {
         exec = "${clock}/bin/waybar-clock";
@@ -143,6 +194,20 @@ in {
         on-click = "media-popup";
         on-click-middle = "playerctl play-pause";
         on-click-right = "playerctl next";
+      };
+
+      # Minecraft: a click opens the menu (see minecraftMenu above). Waybar
+      # waits on a menu action's output, so a launcher started directly froze
+      # the whole bar until it quit; Hyprland starts it instead.
+      "custom/minecraft" = {
+        format = "󰍳";
+        tooltip-format = "Minecraft";
+        menu = "on-click";
+        menu-file = "${minecraftMenu}";
+        menu-actions = {
+          diosesmon = "hyprctl dispatch exec ${diosesmon}/bin/diosesmon";
+          launcher = "hyprctl dispatch exec prismlauncher";
+        };
       };
 
       # Only apps running in the background (Claude, Cider…).
@@ -232,6 +297,7 @@ in {
 
       /* Islands: one dark, wallpaper-tinted pill per module. */
       #custom-clock,
+      #custom-minecraft,
       #tray,
       #custom-bluetooth,
       #custom-language,
