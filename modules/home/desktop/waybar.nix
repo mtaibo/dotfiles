@@ -244,7 +244,9 @@ in {
         on-scroll-up = "hyprctl dispatch workspace e+1";
         on-scroll-down = "hyprctl dispatch workspace e-1";
         sort-by-number = true;
-        persistent-workspaces."*" = 4;
+        # 1-4 always, on every bar. ("*" = 4 numbers them per monitor, so a
+        # second monitor got 5-8, and kept them after the laptop screen went off.)
+        persistent-workspaces = lib.genAttrs [ "1" "2" "3" "4" ] (_: [ ]);
       };
 
       "custom/notifications" = {
