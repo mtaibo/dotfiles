@@ -40,7 +40,7 @@ My daily laptop. **nix-darwin** + Home Manager on Apple Silicon: Nerd Fonts, Kit
 <td width="33%" valign="top">
 
 ### 🖥️ `desktop`
-My PC. Full **NixOS** with Hyprland on Wayland, themed system-wide by **Stylix** with a glassy, macOS-like look: Waybar on top, hyprlock and dunst to match, a minimal SDDM login screen, Secure Boot through lanzaboote (dual-booting Windows 11), NVIDIA drivers and PipeWire, plus the same Home Manager setup as the laptop. The full tour of the look is in [RICE.md](RICE.md).
+My PC. Full **NixOS** with Hyprland on Wayland, themed system-wide by **Stylix** with a glassy, macOS-like look: Waybar on top, hyprlock and dunst to match, a minimal SDDM login screen, Secure Boot through lanzaboote (dual-booting Windows 11), NVIDIA drivers and PipeWire, plus the same Home Manager setup as the laptop. A Windows laptop gets this same system as `laptop`, installed from a USB stick. The full tour of the look is in [RICE.md](RICE.md).
 
 **NixOS · x86_64**
 
@@ -78,12 +78,14 @@ dotfiles/
 ├── flake.lock             # Pinned versions of every input
 ├── hosts/
 │   ├── macbook/           # nix-darwin system + Home Manager overrides
-│   ├── desktop/           # NixOS system and hardware config
+│   ├── desktop/           # NixOS desktop: its hardware, NVIDIA, the Windows disk
+│   ├── laptop/            # The same NixOS system on a laptop
+│   ├── installer/         # USB installer ISO for the laptop
 │   └── tphome/            # Standalone Home Manager for the Pi
 ├── modules/
 │   ├── home/              # Shared user config: shell, packages, editors, browsers
 │   │   └── desktop/       # Linux desktop: Hyprland, kitty, Waybar, hyprlock, dunst
-│   └── nixos/             # Linux system config: boot, networking, Hyprland, NVIDIA, Stylix
+│   └── nixos/             # Linux system config: workstation.nix (shared), boot, Hyprland, NVIDIA, Stylix
 ├── assets/                # Plain config files that Home Manager links into place
 │                          # (zsh, kitty, opencode, wallpapers, SDDM theme…)
 ├── scripts/               # Pi helpers: SSH keys, Samba storage, Docker shortcuts
@@ -95,7 +97,8 @@ dotfiles/
 ```
 flake.nix
 ├── darwinConfigurations.macbook  → hosts/macbook   ─┐
-├── nixosConfigurations.desktop   → hosts/desktop   ─┼─▶ modules/home  (shared)
+├── nixosConfigurations.desktop   → hosts/desktop   ─┤
+├── nixosConfigurations.laptop    → hosts/laptop    ─┼─▶ modules/home  (shared)
 └── homeConfigurations.tphome     → hosts/tphome    ─┘   shell + nvim subset
 ```
 
@@ -106,7 +109,7 @@ Running `update` on any machine calls the right rebuild:
 | Machine | `update` runs |
 |---|---|
 | `macbook` | `sudo darwin-rebuild switch --flake ~/Dotfiles#macbook` |
-| `desktop` | `sudo nixos-rebuild switch --flake ~/dotfiles#desktop` |
+| `desktop`, `laptop` | `sudo nixos-rebuild switch --flake ~/dotfiles` (picks the host by its hostname) |
 | `tphome` | `home-manager switch --flake ~/dotfiles#tphome` |
 
 On the Mac, the activation step also swaps Kitty's icon and registers the `Cmd+K` shortcut. On the Pi it installs Kitty's terminfo, pulls my SSH public keys from GitHub and sets up the local DNS for `tp.home` over Tailscale.
@@ -124,6 +127,17 @@ sudo darwin-rebuild switch --flake ~/dotfiles#macbook
 # NixOS
 sudo nixos-rebuild switch --flake ~/dotfiles#desktop
 ```
+
+### NixOS laptop from a USB stick
+
+`packages.x86_64-linux.installer` is a NixOS installer ISO with this repo inside. It installs `laptop` next to the Windows already on the machine, in the space freed by shrinking `C:` from Windows:
+
+```bash
+nix build .#installer          # on Linux, or in an x86_64 container on the Mac
+sudo dd if=result/iso/*.iso of=/dev/<usb> bs=4M
+```
+
+Boot the laptop from the stick (UEFI, Secure Boot off), connect to Wi-Fi with `nmtui` and run `sudo instalar-laptop`. It creates a NixOS EFI partition and a root partition in the free space, writes the laptop's own `hardware-configuration.nix`, `windows.nix` and, with an NVIDIA card, `gpu.nix` (PRIME offload), creates the Secure Boot keys and runs `nixos-install`. Windows' boot manager is copied to NixOS' EFI partition so the boot menu can start it. Then `sbctl enroll-keys --microsoft` turns Secure Boot back on.
 
 ### Raspberry Pi from scratch
 

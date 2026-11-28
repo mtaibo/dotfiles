@@ -35,7 +35,30 @@
     };
   };
 
-  outputs = inputs@{ self, nixpkgs, home-manager, nix-darwin, ... }: {
+  outputs = inputs@{ self, nixpkgs, home-manager, nix-darwin, ... }:
+  let
+    # The NixOS machines: the same system, each with its own host file.
+    workstation = host: nixpkgs.lib.nixosSystem {
+      system = "x86_64-linux";
+      specialArgs = { inherit inputs; };
+      modules = [
+        host
+        inputs.claude-desktop.nixosModules.default
+        home-manager.nixosModules.home-manager
+        {
+          home-manager.useGlobalPkgs = true;
+          home-manager.useUserPackages = true;
+          home-manager.extraSpecialArgs = {
+            inherit inputs;
+            pkgsUnstable = import inputs.nixpkgs-unstable {
+              system = "x86_64-linux";
+              config.allowUnfree = true;
+            };
+          };
+        }
+      ];
+    };
+  in {
     homeConfigurations = {
       migueltaibo = home-manager.lib.homeManagerConfiguration {
         pkgs = nixpkgs.legacyPackages.aarch64-darwin;
@@ -54,26 +77,15 @@
         modules = [ ./hosts/tphome/home.nix ];
       };
     };
-    nixosConfigurations.desktop = nixpkgs.lib.nixosSystem {
+    nixosConfigurations.desktop = workstation ./hosts/desktop/default.nix;
+    nixosConfigurations.laptop = workstation ./hosts/laptop/default.nix;
+    nixosConfigurations.installer = nixpkgs.lib.nixosSystem {
       system = "x86_64-linux";
       specialArgs = { inherit inputs; };
-      modules = [
-        ./hosts/desktop/default.nix
-        inputs.claude-desktop.nixosModules.default
-        home-manager.nixosModules.home-manager
-        {
-          home-manager.useGlobalPkgs = true;
-          home-manager.useUserPackages = true;
-          home-manager.extraSpecialArgs = {
-            inherit inputs;
-            pkgsUnstable = import inputs.nixpkgs-unstable {
-              system = "x86_64-linux";
-              config.allowUnfree = true;
-            };
-          };
-        }
-      ];
+      modules = [ ./hosts/installer/default.nix ];
     };
+    packages.x86_64-linux.installer =
+      self.nixosConfigurations.installer.config.system.build.isoImage;
     darwinConfigurations.macbook = nix-darwin.lib.darwinSystem {
       system = "aarch64-darwin";
       specialArgs = { inherit inputs; };
