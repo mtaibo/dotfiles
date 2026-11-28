@@ -31,7 +31,8 @@ in {
     # Wallpaper (hyprpaper) and colours come from Stylix; waybar starts as a
     # systemd user service, and so does dunst.
     settings = {
-      monitor = ",preferred,auto,1";
+      # A list so each host can add its own monitor rules.
+      monitor = [ ",preferred,auto,1" ];
 
       "$terminal" = "kitty";
       "$browser" = "firefox-tab";

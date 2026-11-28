@@ -32,6 +32,8 @@ in {
           ", XF86MonBrightnessDown, Bajar el brillo, exec, brightnessctl set 5%-"
         ];
         input.touchpad.natural_scroll = true;
+        # The monitor on the HDMI port shows exactly what the laptop screen does.
+        monitor = [ "HDMI-A-1,preferred,auto,1,mirror,eDP-1" ];
       };
       dotfiles.english = {
         "Subir el brillo" = "Brightness up";
