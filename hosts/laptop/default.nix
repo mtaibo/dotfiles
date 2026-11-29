@@ -20,6 +20,11 @@ in {
   config = {
     networking.hostName = "laptop";
 
+    # The laptop's own panel doesn't light up. Switched off from boot, so the
+    # console, the login screen and Hyprland all go to the external monitor
+    # instead of drawing on a dark screen. Drop this if the panel gets fixed.
+    boot.kernelParams = [ "video=eDP-1:d" ];
+
     hardware.enableRedistributableFirmware = true;
     services.power-profiles-daemon.enable = true;
     services.upower.enable = true;
