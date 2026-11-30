@@ -135,6 +135,7 @@ in {
         nodejs_22
       ] ++ lib.optionals cfg.ide [
         clang-tools
+        compiledb
         jdt-language-server
         cmake
         jdk21
@@ -906,6 +907,38 @@ in {
                       compilationCommand = { "clang", "-xc-header", file },
                     } },
                   } })
+                end,
+              })
+              -- Projects built with make: compile_commands.json from the
+              -- Makefile (compiledb -n, a dry run that builds nothing), so
+              -- clangd gets the same -I and -D flags as the compiler. Made
+              -- again whenever the Makefile is newer, then clangd restarts to
+              -- read it. CMake projects write their own.
+              local making = {}
+              vim.api.nvim_create_autocmd("LspAttach", {
+                callback = function(ev)
+                  local client = vim.lsp.get_client_by_id(ev.data.client_id)
+                  if not client or client.name ~= "clangd" then return end
+                  local names = { "Makefile", "makefile", "GNUmakefile" }
+                  local dir = vim.fs.root(ev.buf, names)
+                  if not dir or making[dir] or vim.uv.fs_stat(dir .. "/CMakeLists.txt") then return end
+                  local mk
+                  for _, n in ipairs(names) do
+                    mk = mk or vim.uv.fs_stat(dir .. "/" .. n)
+                  end
+                  local db = vim.uv.fs_stat(dir .. "/compile_commands.json")
+                  if db and db.mtime.sec >= mk.mtime.sec then return end
+                  making[dir] = true
+                  vim.system({ "compiledb", "-n", "make" }, { cwd = dir }, function(res)
+                    vim.schedule(function()
+                      making[dir] = nil
+                      if res.code ~= 0 then
+                        vim.notify("compiledb: " .. (res.stderr or ""), vim.log.levels.WARN)
+                        return
+                      end
+                      vim.cmd("LspRestart clangd")
+                    end)
+                  end)
                 end,
               })
               -- gd also works from inside a function's body, gn / gN walk
