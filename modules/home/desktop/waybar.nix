@@ -80,7 +80,9 @@ let
   # mods CurseForge won't hand out (downloaded by hand next to the zip).
   diosesmon = pkgs.writeShellApplication {
     name = "diosesmon";
-    runtimeInputs = with pkgs; [ prismlauncher libnotify gnugrep coreutils findutils ];
+    # prismlauncher comes from the system PATH, so on the laptop it is the one
+    # wrapped to run on the NVIDIA card (nixos/desktop/nvidia.nix).
+    runtimeInputs = with pkgs; [ libnotify gnugrep coreutils findutils ];
     text = ''
       instances="''${XDG_DATA_HOME:-$HOME/.local/share}/PrismLauncher/instances"
       cfg=$(grep -l '^ManagedPackName=Diosesmon' "$instances"/*/instance.cfg 2>/dev/null | head -n1 || true)
