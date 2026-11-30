@@ -122,12 +122,6 @@ sbctl create-keys
 mkdir -p /mnt/var/lib
 cp -a /var/lib/sbctl /mnt/var/lib/
 
-# systemd-boot can only start Windows from its own partition.
-mkdir -p /mnt/win-esp /mnt/boot/EFI
-mount -o ro "$win_esp" /mnt/win-esp
-rsync -a /mnt/win-esp/EFI/Microsoft/ /mnt/boot/EFI/Microsoft/
-umount /mnt/win-esp; rmdir /mnt/win-esp
-
 say "Instalando NixOS (descarga y compila todo; tarda un buen rato)"
 nixos-install --no-root-passwd --flake "path:$repo#laptop"
 
