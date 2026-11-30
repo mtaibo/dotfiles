@@ -6,7 +6,7 @@
 let
   optionalFile = f: lib.optional (builtins.pathExists f) f;
 in {
-  imports = [ ../../modules/nixos/workstation.nix ./acer-turbo.nix ./external-monitor.nix ]
+  imports = [ ../../modules/nixos/workstation.nix ./acer-turbo.nix ./external-monitor.nix ./windows-boot.nix ]
     ++ optionalFile ./hardware-configuration.nix
     ++ optionalFile ./windows.nix
     ++ optionalFile ./gpu.nix;
@@ -43,21 +43,5 @@ in {
         "Bajar el brillo" = "Brightness down";
       };
     }];
-
-    # Windows' EFI partition is usually 100 MB, too small for lanzaboote, so
-    # NixOS boots from its own and keeps a copy of Windows' boot manager there
-    # (systemd-boot only starts loaders on its own partition). Refreshed on
-    # every rebuild, in case a Windows update changed it.
-    fileSystems."/mnt/windows-esp" = lib.mkIf (config.dotfiles.windowsEsp != null) {
-      device = config.dotfiles.windowsEsp;
-      fsType = "vfat";
-      options = [ "ro" "nofail" "umask=0077" ];
-    };
-    system.activationScripts.windowsBootManager = lib.mkIf (config.dotfiles.windowsEsp != null) ''
-      if ${pkgs.util-linux}/bin/mountpoint -q /mnt/windows-esp && [ -d /mnt/windows-esp/EFI/Microsoft ]; then
-        mkdir -p /boot/EFI
-        ${pkgs.rsync}/bin/rsync -a --delete /mnt/windows-esp/EFI/Microsoft/ /boot/EFI/Microsoft/
-      fi
-    '';
   };
 }
