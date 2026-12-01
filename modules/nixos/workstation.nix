@@ -113,6 +113,15 @@ in {
     enable32Bit = true;
   };
 
+  # The G502 Lightspeed's hi-res wheel makes libinput drop the first notch
+  # after a change of direction; scroll with the plain wheel events instead.
+  environment.etc."libinput/local-overrides.quirks".text = ''
+    [Logitech G502 Lightspeed]
+    MatchVendor=0x046D
+    MatchProduct=0x407F
+    AttrEventCode=-REL_WHEEL_HI_RES;-REL_HWHEEL_HI_RES;
+  '';
+
   hardware.bluetooth.enable = true;
   services.blueman.enable = true;
 
