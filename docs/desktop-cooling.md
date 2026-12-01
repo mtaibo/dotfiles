@@ -56,6 +56,40 @@ The CPU jumps to its limit within 3 seconds and drops back within 3 seconds. The
 | Two threads, 180 s | **64–70 °C, flat**, fans up to 1200–1430 rpm (PWM 51–63 %) |
 | Recovery | 36 °C after 2 s; fans back to minimum after 40 s |
 
+### Dec 1 afternoon: Far Cry 5 and fans that stopped responding
+
+- Far Cry 5's benchmark at 1440p custom ultra held its 100 fps lock (99 average, 95 minimum) with the RTX 4070 at 51 °C, but the CPU sat at **99–100 °C the whole time** (before the repaste).
+- The case fans were stuck at **~945 / 1045 / 730 rpm** whatever they were told: `fan-curve` was writing PWM 255, the driver reported `pwm_enable` 0 ("full speed"), and a manual test (service stopped, `pwm_enable` 1) gave the same rpm at 30 % (77), 98 % (250) and 100 % (255). - Two minutes after a reboot it was still the same: an 8-thread load took `fan-curve` from PWM 76 to 255 and the fans stayed at ~930 / 1035 / 720 rpm. **Ten minutes later they obeyed again**: ~700 / 740 / 555 rpm at 30 %, up to **1540 / 1980 / 1220 rpm** at 100 % within 15 s, and back down step by step. So the fans and headers do follow PWM; the IT8689E stops obeying now and then, for hours before the reboot and for minutes after it. Cause unknown; the ACPI/driver clash through `ignore_resource_conflict=1` is still the main suspect.
+- `fan-curve` now puts `pwm_enable` back to 1 whenever it changes and logs `fans not following` when the fans stay under 1100 rpm after 30 s at ≥ 90 % (`journalctl -u fan-curve`).
+- Meanwhile the liquid isn't the problem: with the game open but idle, the CPU sat at 36–37 °C (it can't be colder than the coolant), and it drops from 100 to ~40 °C within 2–4 s of the load stopping.
+
+### Test 4: after the repaste (Dec 1 2026, evening)
+
+New thermal paste, same cooler and BIOS F14, `fan-curve` running. The fans followed the PWM this time.
+
+8 threads, 30 s (as in test 1):
+
+| Time | CPU | Pump | Case fans |
+|---|---|---|---|
+| 0 s | 30 °C | 2170 rpm | 720 / 735 / 535 rpm, PWM 29 % |
+| 1 s | **100 °C** | 2170 | unchanged |
+| 16–29 s | 100 °C, 5.1–5.3 GHz | ~3850 | 1590 / 1970 / 1210, PWM 100 % |
+| +2 s after | 41 °C | 3835 | |
+| +10 s after | 32 °C | 2800 | |
+
+2509 throttle events in those 30 s.
+
+`scripts/cooling-test.sh`:
+
+| Phase | Result |
+|---|---|
+| Idle | 32 °C |
+| One thread, 20 s per core | 63 / 64 / 67 / 65 / 67 °C (test 3: 67 / 67 / 70 / 69 / 68) |
+| Two threads, 180 s | **64–71 °C**, P-cores up to 74 °C, fans 980–1360 rpm (PWM 48–61 %) |
+| Recovery | 37 °C after 2 s, 34 °C after 10 s |
+
+**The repaste barely helped:** about 3 °C less on one thread, phase 2 the same, and 8 threads still hit 100 °C within a second. That rules out dried paste as the main cause.
+
 ## Diagnosis
 
 **The liquid loop works. The problem is heat getting from the die into the cold plate: dried thermal paste, uneven or weak mounting pressure, or the LGA1700 socket bending the CPU.**
@@ -74,13 +108,26 @@ The CPU jumps to its limit within 3 seconds and drops back within 3 seconds. The
   - Out-of-tree `it87` driver for the IT8689E, installed under `updates/` so depmod prefers it over the kernel's (which says "No such device"). It gives `sensors` the pump (`fan1`) and the case fans (`fan2`–`fan4`). Module changes only apply after a reboot.
   - `fan-curve.service`: case fans (pwm2–4) follow the CPU: 30 % up to 45 °C, 50 % at 65, 70 % at 75, 100 % from 85; up 10 points per 2 s at most, down 2. The pump is left to the board. Stopping the service hands the fans back to the BIOS curve.
 - `modules/home/desktop/waybar.nix`: CPU and GPU temperatures next to the clock; the tooltip has the pump and fan speeds.
+- Far Cry 5's `gamerprofile.xml` (same idea, backup `.bak-2026-12-01`): borderless 2560×1440, geometry and vegetation high, the rest ultra, TAA, no motion blur, FOV 90, 100 fps lock, HD textures (DLC 903840) on; Steam launch options `gamemoderun %command%`.
 - Far Cry 6's `gamerprofile.xml` (in its Proton prefix, backup `.bak-2026-12-01` next to it): custom quality with geometry and vegetation on medium (the CPU-heavy ones), everything else ultra, a 100 fps lock and the free HD texture pack (DLC 2432590).
 
 ## Still to do
 
-1. **Repaste the CPU** (planned Dec 1 2026): clean the old paste off the CPU and the cold plate with isopropyl alcohol, apply new paste (a pea-sized dot or an X: the 13700K is long), tighten the screws crosswise, a little at a time and evenly, and dust the radiator. Then rerun `scripts/cooling-test.sh` and add the results here. Phases 1 and 2 should drop by roughly 10–15 °C if the paste was the cause.
-2. If repasting barely helps: an **LGA1700 contact frame** (~€10), which stops the socket's latch bending the CPU.
-3. **BIOS update** (below), then enable Resizable BAR and the Intel Default Settings profile.
+1. ~~Repaste the CPU~~: done Dec 1 2026, only ~3 °C better (test 4).
+2. **Check the mounting:** the cold plate's protective film is off and the screws are tight (checked Dec 1 2026). Still to check, next time it comes apart: whether the paste print covers the whole IHS evenly. If it doesn't, an **LGA1700 contact frame** (~€10), which stops the socket's latch bending the CPU.
+3. **BIOS update** (below), then enable Resizable BAR and the Intel Default Settings profile. Intel Default Settings lowers the voltage and power limits, so the peaks should come down a little, but reaching 100 °C within a second and dropping to 37 °C within 2 s still points at the contact, so don't expect the update to fix it alone. The USB stick is ready (Dec 1 2026): the SanDisk Ultra 32 GB, MBR + one FAT32 partition labelled `BIOS` with `B760MDS3HDDR4.F25` at its root (it used to hold the NixOS 25.11 installer).
+4. **Case fans:** after the BIOS update, watch `journalctl -u fan-curve` for `fans not following` / `left manual mode`. If the chip keeps getting stuck, try without `ignore_resource_conflict` (if the new BIOS lets the driver load) or hand the fans back to an aggressive BIOS curve in *Smart Fan 6*.
+5. Optionally, once the BIOS is updated, a 30–60 min stability test to rule out degradation (see below).
+
+## Has it degraded?
+
+Asked on Dec 1 2026, after months of gaming at 100 °C. Probably not much, but it can't be measured directly:
+
+- 100 °C is the 13700K's TjMax: it throttles there by design. Raptor Lake's degradation (the Vmin shift) comes from the voltage old microcode requested, fixed from 0x12B.
+- Linux has loaded microcode **0x133** early at every boot since at least Nov 19 2026 (as far back as the journal goes): `microcode: Updated early from: 0x0000011d`. What Windows loaded is unknown.
+- No machine-check errors in the journal; the only segfaults are 28 from `xdg-desktop-portal` and one from `openrgb` (software bugs, not random crashes).
+- Signs to watch: games crashing at random (e.g. "out of video memory" with VRAM to spare), Steam unpack/verify errors, builds that fail and pass on retry, Windows BSODs under load.
+- Intel extended the warranty on boxed 13th/14th gen CPUs to 5 years for this issue.
 
 ## BIOS update
 
@@ -100,8 +147,13 @@ F25 is downloaded on the desktop in `~/downloads/bios-b760m-ds3h-ddr4-f25/`: `B7
 
 **Before flashing:** Secure Boot is on with lanzaboote's own keys plus Microsoft's (`sbctl status`). A BIOS update usually resets the keys to factory, and then NixOS won't boot until they're enrolled again. The keys stay in `/var/lib/sbctl`. The Windows partition isn't BitLocker-encrypted, so there's no recovery key to worry about.
 
-1. Copy `B760MDS3HDDR4.F25` to the root of a FAT32 USB stick.
-2. Reboot, press **Del** for the BIOS, open **Q-Flash** (**End**), choose *Update BIOS* and pick the file. Don't power off during the update: it takes a few minutes and may reboot more than once.
+Before flashing, check:
+- The **REV** print on the board says 1.x (Linux can't tell). Gigabyte prints it in white (`REV: 1.0`), usually near the PCIe slots, where the GPU may hide it; the box label has it too. It isn't critical: the F25 image carries the same board code (`8ARPT044`) as the installed F14, and Q-Flash checks that code and refuses an image for another board.
+- Write down whether **XMP** is on and the RAM speed: the update resets everything.
+- No risk of a power cut during the flash.
+
+1. Copy `B760MDS3HDDR4.F25` to the root of a FAT32 USB stick (done, see "Still to do").
+2. Reboot, press **Del** for the BIOS, open **Q-Flash** (**End**), choose *Update BIOS* and pick the file (full update, Intel ME included if it asks). Don't power off during the update: it takes a few minutes and may reboot more than once.
 3. In the new BIOS:
    - *Load Optimized Defaults*.
    - *Settings → IO Ports*: **Above 4G Decoding** and **Re-Size BAR Support** on *Enabled*.
