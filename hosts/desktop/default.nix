@@ -4,6 +4,7 @@
     ../../modules/nixos/workstation.nix
     ../../modules/nixos/desktop/nvidia.nix
     ../../modules/nixos/desktop/motherboard.nix
+    ../../modules/nixos/desktop/headset.nix
   ];
 
   networking.hostName = "desktop";
