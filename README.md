@@ -88,7 +88,8 @@ dotfiles/
 │   └── nixos/             # Linux system config: workstation.nix (shared), boot, Hyprland, NVIDIA, Stylix
 ├── assets/                # Plain config files that Home Manager links into place
 │                          # (zsh, kitty, opencode, wallpapers, SDDM theme…)
-├── scripts/               # Pi helpers: SSH keys, Samba storage, Docker shortcuts
+├── docs/                  # Write-ups of hardware problems (desktop cooling)
+├── scripts/               # Pi helpers (SSH keys, Samba, Docker) and the desktop's cooling test
 └── install-rpi.sh         # One-shot bootstrap for a fresh Raspberry Pi
 ```
 
