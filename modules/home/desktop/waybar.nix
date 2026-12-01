@@ -77,6 +77,10 @@ let
   # CPU and GPU temperatures next to the clock, read straight from the
   # kernel (coretemp) and the NVIDIA driver; no GPU part on a machine without
   # nvidia-smi. Turns orange from 80 °C and red from 90 °C (CPU) / 83 °C (GPU).
+  # The CPU figure is the package temperature smoothed over ~10 s (moving
+  # average, kept in $XDG_RUNTIME_DIR): the raw value is the hottest spot on
+  # the die and jumps with whichever core is busy that instant. The tooltip
+  # also shows that instant peak.
   # Where the it87 driver reads the desktop's board (motherboard.nix), the
   # tooltip adds the pump (CPU_FAN) and the case fans.
   temps = pkgs.writeShellApplication {
@@ -93,16 +97,23 @@ let
       smi=$(command -v nvidia-smi || echo /run/current-system/sw/bin/nvidia-smi)
       gpu=$("$smi" --query-gpu=temperature.gpu --format=csv,noheader,nounits 2>/dev/null | head -n1 || true)
       text=""; tip=""; class=ok
+      en=$([ "$(cat "$XDG_RUNTIME_DIR/system-language" 2>/dev/null)" = en ] && echo 1 || true)
       if [ -n "$cpu" ]; then
-        text="󰻠 $cpu°"; tip="CPU: $cpu °C"
-        if [ "$cpu" -ge 90 ]; then class=hot; elif [ "$cpu" -ge 80 ]; then class=warm; fi
+        # Moving average in tenths of a degree: each 3 s sample weighs 1/4.
+        state="$XDG_RUNTIME_DIR/waybar-cpu-temp"
+        avg=$(cat "$state" 2>/dev/null || echo $(( cpu * 10 )))
+        avg=$(( (avg * 3 + cpu * 10) / 4 ))
+        echo "$avg" > "$state"
+        shown=$(( (avg + 5) / 10 ))
+        text="󰻠 $shown°"
+        tip="CPU: $shown °C ($([ -n "$en" ] && echo "peak" || echo "pico") $cpu °C)"
+        if [ "$shown" -ge 90 ]; then class=hot; elif [ "$shown" -ge 80 ]; then class=warm; fi
       fi
       if [ -n "$gpu" ]; then
         text="$text  󰢮 $gpu°"; tip="$tip\nGPU: $gpu °C"
         if [ "$gpu" -ge 83 ]; then class=hot; elif [ "$gpu" -ge 80 ] && [ "$class" = ok ]; then class=warm; fi
       fi
       if [ -n "$board" ]; then
-        en=$([ "$(cat "$XDG_RUNTIME_DIR/system-language" 2>/dev/null)" = en ] && echo 1 || true)
         fans=$(cat "$board"/fan[234]_input 2>/dev/null | paste -sd/ || true)
         tip="$tip\n$([ -n "$en" ] && echo Pump || echo Bomba): $(cat "$board/fan1_input") rpm"
         tip="$tip\n$([ -n "$en" ] && echo Fans || echo Ventiladores): $fans rpm"
