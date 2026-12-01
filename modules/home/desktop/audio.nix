@@ -46,6 +46,7 @@ let
       fi
       media-popup close
       bluetooth-popup close
+      if command -v leds-popup >/dev/null; then leds-popup close; fi
       x=$(hyprctl cursorpos | cut -d, -f1)
       x=$(( x - ${toString (width / 2)} ))
       max=$(hyprctl -j monitors | jq '.[] | select(.focused) | (.x + .width / .scale - ${toString (width + 10)}) | floor')

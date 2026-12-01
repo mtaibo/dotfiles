@@ -157,6 +157,7 @@ let
       fi
       media-popup close
       audio-popup close
+      if command -v leds-popup >/dev/null; then leds-popup close; fi
       x=$(hyprctl cursorpos | cut -d, -f1)
       x=$(( x - ${toString (width / 2)} ))
       [ "$x" -ge 10 ] || x=10
