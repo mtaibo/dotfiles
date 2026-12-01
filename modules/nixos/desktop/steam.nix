@@ -2,6 +2,25 @@
 let
   users = config.dotfiles.steam.users;
   names = lib.attrNames users;
+
+  # While a game runs, cores stop at 4.9 GHz instead of 5.3–5.4. The top bins
+  # need the most voltage: on the desktop's 13700K they took games to 95+ °C
+  # and constant thermal throttling for barely any extra speed. E-cores
+  # (4.2 GHz) are below the cap and stay as they are.
+  cpuGameCap = pkgs.writeShellApplication {
+    name = "cpu-game-cap";
+    text = ''
+      for p in /sys/devices/system/cpu/cpufreq/policy*; do
+        max=$(cat "$p/cpuinfo_max_freq")
+        if [ "''${1:-}" = on ] && [ "$max" -gt 4900000 ]; then
+          echo 4900000 > "$p/scaling_max_freq"
+        else
+          echo "$max" > "$p/scaling_max_freq"
+        fi
+      done
+    '';
+  };
+  cap = "/run/wrappers/bin/sudo -n ${cpuGameCap}/bin/cpu-game-cap";
 in {
   # One Steam library for every account, so a game installed by one is
   # installed for all. The files live once in /srv/steam (root only); each
@@ -49,11 +68,23 @@ in {
     environment.systemPackages = [ pkgs.mangohud ];
 
     # `gamemoderun %command%` in a game's launch options: performance CPU
-    # governor and higher priority while it runs.
+    # governor, higher priority and the frequency cap above while it runs.
     programs.gamemode = {
       enable = true;
       settings.general.renice = 10;
+      settings.custom = {
+        start = "${cap} on";
+        end = "${cap} off";
+      };
     };
+    # gamemoded runs as the player, so the cap goes through sudo.
+    security.sudo.extraRules = [{
+      groups = [ "gamemode" ];
+      commands = [{
+        command = "${cpuGameCap}/bin/cpu-game-cap";
+        options = [ "NOPASSWD" ];
+      }];
+    }];
 
     # 16 GB and no swap: big games fill RAM, so compressed swap in RAM keeps
     # them from stuttering or being killed.
