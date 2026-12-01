@@ -90,9 +90,36 @@ New thermal paste, same cooler and BIOS F14, `fan-curve` running. The fans follo
 
 **The repaste barely helped:** about 3 °C less on one thread, phase 2 the same, and 8 threads still hit 100 °C within a second. That rules out dried paste as the main cause.
 
+### Test 5: BIOS F25 and the case fans fixed (Dec 1 2026, night)
+
+BIOS F25 (microcode 0x137), Intel Default Settings *Performance* (power limits 125 W / 241 W), Resizable BAR on, pump (`CPU_FAN`) on *Full Speed* in Smart Fan 6 (~3800 rpm all the time instead of 2200 idle).
+
+- 8 threads, 30 s: still **100 °C within 1 s**, 5.0–5.2 GHz, ~1700 throttle events; 41–45 °C 2 s after. Neither the BIOS nor the faster pump changed it: the contact is still the bottleneck.
+- **Why the case fans got stuck:** register dumps (`isadump 0xa45 0xa46`) showed the chip in manual mode with exactly the duty Linux wrote, yet on some boots the fans stayed at ~940 / 1015 / 750 rpm (the BIOS curve's speed) whatever the duty, on any Smart Fan 6 mode (*Auto*, *PWM*, *Voltage*). ACPI and OpenRGB weren't touching it; the `left manual mode` lines were only the driver reporting a duty of 255 as `pwm_enable` 0. Cause: on Gigabyte boards the IT8689E's firmware curve has extra vectors (banks 2–3) that override the manual duty, and nixpkgs' it87 (June 2024) doesn't know them ([frankcrawford/it87 #96](https://github.com/frankcrawford/it87/issues/96)). Upstream master (Nov 27 2026) disables them; with it the fans follow pwm2–4 from boot: 710 / 825 / 568 rpm at 30 %, 1550 / 1970 / 1236 at 99 %. The new driver names the sensor `it8689_<board id>`. Smart Fan 6 is left on *Voltage*.
+
+### Test 6: power and temperature (Dec 1 2026, night)
+
+BIOS F25, XMP on (DDR4-3200, one 16 GB module), 8 busy threads (one per P-core), 24 s per step, package power from turbostat (RAPL), idle 36 °C.
+
+| Cap | Real MHz | Watts | P-cores average | Hottest (Core 12) |
+|---|---|---|---|---|
+| 2.0 GHz | 2000 | 21 | 38 °C | 40 °C |
+| 3.0 GHz | 3000 | 44 | 46 °C | 50 °C |
+| 3.5 GHz | 3500 | 77 | 59 °C | 68 °C |
+| 4.0 GHz | 4000 | 139 | 82 °C | 93 °C |
+| 4.5 GHz | 4494 | 158 | 87 °C | 100 °C |
+| 5.3 GHz | 4964 | 152 | 86 °C | 100 °C (throttling) |
+
+- The cooler moves a steady **~0.3 °C/W** (average core above idle per package watt) from 20 W to 158 W. A bad contact would be hot already at low power; it isn't (50 °C at 44 W).
+- What makes it hot is the power: going from 3.5 to 4.0 GHz nearly doubles it (77 → 139 W). With the BIOS's 241 W short-term limit the CPU boosts until the hottest core hits 100 °C, which takes about a second.
+- Core 12 runs ~10 °C above the others at every step and is the one that reaches 100 °C first: either a weaker spot in the contact or a leakier core. A contact frame might help that core; it doesn't explain the rest.
+- **Undervolting is locked** on F25: MSR 0x150 offsets of −50 and −80 mV read back 0 and change nothing.
+- **Power limits** (PL1 = PL2, full frequency): 125 W → 4.8 GHz, hottest core 86 °C; **110 W → 4.69 GHz, 80 °C**; 95 W → 4.48 GHz, 73 °C. A 4.0 GHz frequency cap drew 138 W and reached 93 °C, so limiting the power works far better than limiting the clock.
+- XMP: memory stress (stress-ng, 4 × 1.86 GB, `--verify`, 10 min) passed with no errors.
+
 ## Diagnosis
 
-**The liquid loop works. The problem is heat getting from the die into the cold plate: dried thermal paste, uneven or weak mounting pressure, or the LGA1700 socket bending the CPU.**
+**Revised after test 6: the cooling works (~0.3 °C/W). The CPU hits 100 °C because, without limits, it boosts to 150–240 W, more than any ordinary cooler holds below 100 °C. A 110 W power limit fixes it. The repaste didn't help because the contact wasn't the bottleneck.** The points below are the reasoning before test 6; they still rule out the loop, but the "bad contact" reading was wrong: fast rises and falls come from the die's small size and high power density, not from a bad contact.
 
 - **A weak loop** (pump not moving enough, air in the loop, clogged radiator) lets the liquid heat up. The CPU temperature then rises over minutes and falls slowly when the load stops. Here the liquid barely warms (idle is 29 °C before and 34 °C after three minutes of load, even with the fans at ~900 rpm), and the pump answers the load.
 - **A bad die-to-plate contact** makes everything happen in seconds, and that is what all three tests show: 34 → 100 °C in 3 s with 8 threads, 70 → 37 °C in 2 s when the load stops.
@@ -106,7 +133,8 @@ New thermal paste, same cooler and BIOS F14, `fan-curve` running. The fans follo
 - `modules/nixos/desktop/steam.nix`: while gamemode runs, `cpu-game-cap` caps every core at 4.9 GHz. The top bins need the most voltage and were only causing heat and throttling.
 - `modules/nixos/desktop/motherboard.nix`:
   - Out-of-tree `it87` driver for the IT8689E, installed under `updates/` so depmod prefers it over the kernel's (which says "No such device"). It gives `sensors` the pump (`fan1`) and the case fans (`fan2`–`fan4`). Module changes only apply after a reboot.
-  - `fan-curve.service`: case fans (pwm2–4) follow the CPU: 30 % up to 45 °C, 50 % at 65, 70 % at 75, 100 % from 85; up 10 points per 2 s at most, down 2. The pump is left to the board. Stopping the service hands the fans back to the BIOS curve.
+  - `cpu-power-limit.service`: package power limited to 110 W (PL1 and PL2) at boot and after resume (test 6).
+  - `fan-curve.service`: case fans (pwm2–4) follow the CPU: 30 % up to 45 °C, 50 % at 65, 70 % at 75, 100 % from 85; up 10 points per 2 s at most, down 2. The pump is left to the board. Stopping the service hands the fans back to the BIOS curve. Needs `SYS_FAN1–3` on *Voltage* in Smart Fan 6 (test 5); tops out at PWM 254 and logs `fans not following` if they don't speed up.
 - `modules/home/desktop/waybar.nix`: CPU and GPU temperatures next to the clock; the tooltip has the pump and fan speeds.
 - Far Cry 5's `gamerprofile.xml` (same idea, backup `.bak-2026-12-01`): borderless 2560×1440, geometry and vegetation high, the rest ultra, TAA, no motion blur, FOV 90, 100 fps lock, HD textures (DLC 903840) on; Steam launch options `gamemoderun %command%`.
 - Far Cry 6's `gamerprofile.xml` (in its Proton prefix, backup `.bak-2026-12-01` next to it): custom quality with geometry and vegetation on medium (the CPU-heavy ones), everything else ultra, a 100 fps lock and the free HD texture pack (DLC 2432590).
@@ -115,9 +143,11 @@ New thermal paste, same cooler and BIOS F14, `fan-curve` running. The fans follo
 
 1. ~~Repaste the CPU~~: done Dec 1 2026, only ~3 °C better (test 4).
 2. **Check the mounting:** the cold plate's protective film is off and the screws are tight (checked Dec 1 2026). Still to check, next time it comes apart: whether the paste print covers the whole IHS evenly. If it doesn't, an **LGA1700 contact frame** (~€10), which stops the socket's latch bending the CPU.
-3. **BIOS update** (below), then enable Resizable BAR and the Intel Default Settings profile. Intel Default Settings lowers the voltage and power limits, so the peaks should come down a little, but reaching 100 °C within a second and dropping to 37 °C within 2 s still points at the contact, so don't expect the update to fix it alone. The USB stick is ready (Dec 1 2026): the SanDisk Ultra 32 GB, MBR + one FAT32 partition labelled `BIOS` with `B760MDS3HDDR4.F25` at its root (it used to hold the NixOS 25.11 installer).
-4. **Case fans:** after the BIOS update, watch `journalctl -u fan-curve` for `fans not following` / `left manual mode`. If the chip keeps getting stuck, try without `ignore_resource_conflict` (if the new BIOS lets the driver load) or hand the fans back to an aggressive BIOS curve in *Smart Fan 6*.
+3. ~~BIOS update~~: F25 flashed Dec 1 2026 with Resizable BAR and Intel Default Settings on (test 5); it didn't change the temperatures. XMP on (DDR4-3200, stress test passed). Undervolting is locked. Watch for random crashes over the next days (unstable XMP).
+4. ~~Case fans~~: fixed with the upstream it87 driver (test 5). If `journalctl -u fan-curve` shows `fans not following`, check the driver and that Smart Fan 6 is still on *Voltage*.
 5. Optionally, once the BIOS is updated, a 30–60 min stability test to rule out degradation (see below).
+6. **RAM in single channel:** one Kingston KF3200C16D4/16GX (16 GB) and three empty slots. A second module (same part, or its successor KF432C16BB/16) would give dual channel, which helps CPU-bound games; prices were very high in Dec 2026, so wait or buy used.
+7. With the 110 W limit in place, check whether `cpu-game-cap` (4.9 GHz cap while gaming) is still worth keeping.
 
 ## Has it degraded?
 
