@@ -388,4 +388,24 @@ in {
     '';
     serviceConfig.Restart = "always";
   };
+
+  # The 13700K's voltage climbs fast above 3.5 GHz: 8 threads take 77 W at
+  # 3.5 GHz and 139 W at 4.0, and with the BIOS's 241 W short-term limit the
+  # hottest core reaches 100 °C within a second. The cooler moves a steady
+  # ~0.3 °C/W from 20 to 158 W, so the heat is the power, not the contact.
+  # Undervolting is locked on BIOS F25 (MSR 0x150 offsets read back 0). A
+  # 110 W package limit (long and short term) keeps 8 threads at ~4.7 GHz
+  # with the hottest core at ~80 °C, against ~5.0 GHz pinned at 100 °C
+  # (docs/desktop-cooling.md, test 6). Reapplied after resume in case the
+  # firmware puts its own limits back.
+  systemd.services.cpu-power-limit = {
+    description = "Cap the CPU package power at 110 W";
+    wantedBy = [ "multi-user.target" "post-resume.target" ];
+    after = [ "post-resume.target" ];
+    serviceConfig.Type = "oneshot";
+    script = ''
+      rapl=/sys/class/powercap/intel-rapl:0
+      for c in 0 1; do echo 110000000 > "$rapl/constraint_''${c}_power_limit_uw"; done
+    '';
+  };
 }
