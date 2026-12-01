@@ -117,6 +117,15 @@ BIOS F25, XMP on (DDR4-3200, one 16 GB module), 8 busy threads (one per P-core),
 - **Power limits** (PL1 = PL2, full frequency): 125 W → 4.8 GHz, hottest core 86 °C; **110 W → 4.69 GHz, 80 °C**; 95 W → 4.48 GHz, 73 °C. A 4.0 GHz frequency cap drew 138 W and reached 93 °C, so limiting the power works far better than limiting the clock.
 - XMP: memory stress (stress-ng, 4 × 1.86 GB, `--verify`, 10 min) passed with no errors.
 
+### Test 7: Far Cry 5 with the power limits (Dec 1 2026, night)
+
+Same settings as before (1440p, 100 fps lock, held at 100 fps the whole time), package temperature read every few seconds while playing.
+
+- **110 W** (the boot limit): package pinned at its 110 W limit, ~25 % busy at 4.88 GHz, **94–99 °C**. Games are bursty: a few threads load the hottest cores hard, so 110 W is enough to reach 100 °C even when an 8-thread test at the same limit stays at 80 °C.
+- **Clock caps** (30 s each, hottest core / package): 5.3 GHz 87/82 °C, 4.9 GHz 88/83, 4.6 GHz 87/85, 4.3 GHz 85/84. Capping the clock barely changes anything in-game either.
+- **90 W** (gamemode's `cpu-game-cap`): **85–88 °C**, still 100 fps, a handful of throttle events per 10 s instead of constant throttling.
+- The old 4.9 GHz cap had never applied: gamemoded's PATH has no `cat`, so the script exited with 127.
+
 ## Diagnosis
 
 **Revised after test 6: the cooling works (~0.3 °C/W). The CPU hits 100 °C because, without limits, it boosts to 150–240 W, more than any ordinary cooler holds below 100 °C. A 110 W power limit fixes it. The repaste didn't help because the contact wasn't the bottleneck.** The points below are the reasoning before test 6; they still rule out the loop, but the "bad contact" reading was wrong: fast rises and falls come from the die's small size and high power density, not from a bad contact.
@@ -130,13 +139,15 @@ BIOS F25, XMP on (DDR4-3200, one 16 GB module), 8 busy threads (one per P-core),
 
 ## What the repo does about it
 
-- `modules/nixos/desktop/steam.nix`: while gamemode runs, `cpu-game-cap` caps every core at 4.9 GHz. The top bins need the most voltage and were only causing heat and throttling.
+- `modules/nixos/desktop/steam.nix`:
+  - While gamemode runs, `cpu-game-cap` lowers the package limit to 90 W and puts the previous limits back when the game ends (saved in `/run/cpu-game-cap`), test 7.
+  - `ubisoft-quiet`: Far Cry 5's launch options are `ubisoft-quiet gamemoderun %command%`. It closes Ubisoft Connect 30 s after `FarCry5.exe` exits, so Steam stops showing the game as running. Ubisoft Connect's window is sent to a hidden workspace (`hyprland.nix`), since the game needs it running and it logs in on its own.
 - `modules/nixos/desktop/motherboard.nix`:
   - Out-of-tree `it87` driver for the IT8689E, installed under `updates/` so depmod prefers it over the kernel's (which says "No such device"). It gives `sensors` the pump (`fan1`) and the case fans (`fan2`–`fan4`). Module changes only apply after a reboot.
-  - `cpu-power-limit.service`: package power limited to 110 W (PL1 and PL2) at boot and after resume (test 6).
+  - `cpu-power-limit.service`: package power limited to 110 W (PL1 and PL2) at boot and after resume (test 6); 90 W instead if a game is running (a rebuild mid-game used to put 110 W back).
   - `fan-curve.service`: case fans (pwm2–4) follow the CPU: 30 % up to 45 °C, 50 % at 65, 70 % at 75, 100 % from 85; up 10 points per 2 s at most, down 2. The pump is left to the board. Stopping the service hands the fans back to the BIOS curve. Needs `SYS_FAN1–3` on *Voltage* in Smart Fan 6 (test 5); tops out at PWM 254 and logs `fans not following` if they don't speed up.
-- `modules/home/desktop/waybar.nix`: CPU and GPU temperatures next to the clock; the tooltip has the pump and fan speeds.
-- Far Cry 5's `gamerprofile.xml` (same idea, backup `.bak-2026-12-01`): borderless 2560×1440, geometry and vegetation high, the rest ultra, TAA, no motion blur, FOV 90, 100 fps lock, HD textures (DLC 903840) on; Steam launch options `gamemoderun %command%`.
+- `modules/home/desktop/waybar.nix`: CPU and GPU temperatures next to the clock; the tooltip has the pump and fan speeds. The CPU figure is the package temperature averaged over ~10 s, since the raw one jumps with whichever core is busy; the tooltip also shows the instant peak.
+- Far Cry 5's `gamerprofile.xml` (same idea, backup `.bak-2026-12-01`): borderless 2560×1440, geometry and vegetation high, the rest ultra, TAA, no motion blur, FOV 90, 100 fps lock, HD textures (DLC 903840) on; Steam launch options `ubisoft-quiet gamemoderun %command%`.
 - Far Cry 6's `gamerprofile.xml` (in its Proton prefix, backup `.bak-2026-12-01` next to it): custom quality with geometry and vegetation on medium (the CPU-heavy ones), everything else ultra, a 100 fps lock and the free HD texture pack (DLC 2432590).
 
 ## Still to do
@@ -147,7 +158,7 @@ BIOS F25, XMP on (DDR4-3200, one 16 GB module), 8 busy threads (one per P-core),
 4. ~~Case fans~~: fixed with the upstream it87 driver (test 5). If `journalctl -u fan-curve` shows `fans not following`, check the driver and that Smart Fan 6 is still on *Voltage*.
 5. Optionally, once the BIOS is updated, a 30–60 min stability test to rule out degradation (see below).
 6. **RAM in single channel:** one Kingston KF3200C16D4/16GX (16 GB) and three empty slots. A second module (same part, or its successor KF432C16BB/16) would give dual channel, which helps CPU-bound games; prices were very high in Dec 2026, so wait or buy used.
-7. With the 110 W limit in place, check whether `cpu-game-cap` (4.9 GHz cap while gaming) is still worth keeping.
+7. ~~Game cap~~: now a 90 W power limit instead of a 4.9 GHz clock cap (test 7). If games still reach the 90s, lower it (80 W) before touching quality settings.
 
 ## Has it degraded?
 
