@@ -3,21 +3,33 @@ let
   users = config.dotfiles.steam.users;
   names = lib.attrNames users;
 
-  # While a game runs, cores stop at 4.9 GHz instead of 5.3–5.4. The top bins
-  # need the most voltage: on the desktop's 13700K they took games to 95+ °C
-  # and constant thermal throttling for barely any extra speed. E-cores
-  # (4.2 GHz) are below the cap and stay as they are.
+  # While a game runs, the CPU package is limited to 90 W; the previous
+  # limits are saved and put back when it ends. Far Cry 5 on the desktop's
+  # 13700K sat at its 110 W limit with the package at 90–94 °C. A 4.9 GHz
+  # clock cap (what this did before) barely changed that: power is what
+  # heats it (docs/desktop-cooling.md, test 6). Does nothing without RAPL.
   cpuGameCap = pkgs.writeShellApplication {
     name = "cpu-game-cap";
+    # gamemoded's PATH only has pkexec: without this, `cat` wasn't found
+    # (exit 127) and the old clock cap never applied.
+    runtimeInputs = [ pkgs.coreutils ];
     text = ''
+      rapl=/sys/class/powercap/intel-rapl:0
+      saved=/run/cpu-game-cap
+      # Undo the old clock cap if it is still set.
       for p in /sys/devices/system/cpu/cpufreq/policy*; do
-        max=$(cat "$p/cpuinfo_max_freq")
-        if [ "''${1:-}" = on ] && [ "$max" -gt 4900000 ]; then
-          echo 4900000 > "$p/scaling_max_freq"
-        else
-          echo "$max" > "$p/scaling_max_freq"
-        fi
+        cat "$p/cpuinfo_max_freq" > "$p/scaling_max_freq"
       done
+      [ -d "$rapl" ] || exit 0
+      if [ "''${1:-}" = on ]; then
+        [ -e "$saved" ] || cat "$rapl"/constraint_{0,1}_power_limit_uw > "$saved"
+        for c in 0 1; do echo 90000000 > "$rapl/constraint_''${c}_power_limit_uw"; done
+      elif [ -e "$saved" ]; then
+        { read -r pl1; read -r pl2; } < "$saved"
+        echo "$pl1" > "$rapl/constraint_0_power_limit_uw"
+        echo "$pl2" > "$rapl/constraint_1_power_limit_uw"
+        rm "$saved"
+      fi
     '';
   };
   cap = "/run/wrappers/bin/sudo -n ${cpuGameCap}/bin/cpu-game-cap";
@@ -68,7 +80,7 @@ in {
     environment.systemPackages = [ pkgs.mangohud ];
 
     # `gamemoderun %command%` in a game's launch options: performance CPU
-    # governor, higher priority and the frequency cap above while it runs.
+    # governor, higher priority and the power cap above while it runs.
     programs.gamemode = {
       enable = true;
       settings.general.renice = 10;

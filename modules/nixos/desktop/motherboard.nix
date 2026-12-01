@@ -403,9 +403,14 @@ in {
     wantedBy = [ "multi-user.target" "post-resume.target" ];
     after = [ "post-resume.target" ];
     serviceConfig.Type = "oneshot";
+    # While a game runs, steam.nix's cpu-game-cap holds 90 W (and leaves
+    # /run/cpu-game-cap); keep that if this runs again then (a rebuild or a
+    # resume mid-game put 110 W back and the game went to 95–100 °C).
     script = ''
       rapl=/sys/class/powercap/intel-rapl:0
-      for c in 0 1; do echo 110000000 > "$rapl/constraint_''${c}_power_limit_uw"; done
+      limit=110000000
+      [ -e /run/cpu-game-cap ] && limit=90000000
+      for c in 0 1; do echo "$limit" > "$rapl/constraint_''${c}_power_limit_uw"; done
     '';
   };
 }
