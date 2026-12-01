@@ -13,7 +13,7 @@ set -u
 H="" C=""
 for x in /sys/class/hwmon/hwmon*; do
   case "$(cat "$x/name")" in
-    it8689) H=$x ;;
+    it8689 | it8689_*) H=$x ;;
     coretemp) C=$x ;;
   esac
 done
