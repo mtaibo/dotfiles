@@ -296,4 +296,58 @@ in {
   boot.extraModprobeConfig = ''
     options it87 ignore_resource_conflict=1
   '';
+
+  # The case/radiator fans (it8689 pwm2–4) follow the CPU: the BIOS curve
+  # left them at 25 % with the CPU at 100 °C. 30 % up to 45 °C, then 50 % at
+  # 65, 70 % at 75 and 100 % from 85. They speed up at most 10 points every
+  # 2 s and slow down 2, so short bursts don't make them surge. The pump
+  # (pwm1, CPU_FAN) is left to the board: it already speeds itself up.
+  # Stopping the service hands the fans back to the BIOS curve.
+  systemd.services.fan-curve = {
+    description = "Case fans following the CPU temperature";
+    wantedBy = [ "multi-user.target" ];
+    after = [ "systemd-modules-load.service" ];
+    path = [ pkgs.coreutils ];
+    script = ''
+      find_hwmon() {
+        for x in /sys/class/hwmon/hwmon*; do
+          [ "$(cat "$x/name")" = "$1" ] && { echo "$x"; return; }
+        done
+        return 1
+      }
+      for _ in $(seq 30); do
+        h=$(find_hwmon it8689) && c=$(find_hwmon coretemp) && break
+        sleep 1
+      done
+      [ -n "''${h:-}" ] && [ -n "''${c:-}" ] || { echo "no it8689/coretemp"; exit 1; }
+
+      fans="2 3 4"
+      restore() { for n in $fans; do echo 2 > "$h/pwm''${n}_enable"; done; }
+      trap restore EXIT
+      trap 'exit 0' TERM INT
+      for n in $fans; do echo 1 > "$h/pwm''${n}_enable"; done
+
+      # Linear between the curve's points, in percent.
+      target() {
+        local t=$1
+        if [ "$t" -le 45 ]; then echo 30
+        elif [ "$t" -le 65 ]; then echo $(( 30 + (t - 45) * 20 / 20 ))
+        elif [ "$t" -le 75 ]; then echo $(( 50 + (t - 65) * 20 / 10 ))
+        elif [ "$t" -le 85 ]; then echo $(( 70 + (t - 75) * 30 / 10 ))
+        else echo 100
+        fi
+      }
+
+      cur=30
+      while :; do
+        want=$(target $(( $(cat "$c/temp1_input") / 1000 )))
+        if [ "$want" -gt "$cur" ]; then cur=$(( want - cur > 10 ? cur + 10 : want ))
+        elif [ "$want" -lt "$cur" ]; then cur=$(( cur - want > 2 ? cur - 2 : want ))
+        fi
+        for n in $fans; do echo $(( cur * 255 / 100 )) > "$h/pwm$n"; done
+        sleep 2
+      done
+    '';
+    serviceConfig.Restart = "always";
+  };
 }
