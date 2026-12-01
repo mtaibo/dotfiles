@@ -77,15 +77,18 @@ let
   # CPU and GPU temperatures next to the clock, read straight from the
   # kernel (coretemp) and the NVIDIA driver; no GPU part on a machine without
   # nvidia-smi. Turns orange from 80 °C and red from 90 °C (CPU) / 83 °C (GPU).
+  # Where the it87 driver reads the desktop's board (motherboard.nix), the
+  # tooltip adds the pump (CPU_FAN) and the case fans.
   temps = pkgs.writeShellApplication {
     name = "waybar-temps";
     runtimeInputs = with pkgs; [ coreutils gnugrep ];
     text = ''
-      cpu=""
+      cpu=""; board=""
       for h in /sys/class/hwmon/hwmon*; do
-        if [ "$(cat "$h/name")" = coretemp ]; then
-          cpu=$(( $(cat "$h/temp1_input") / 1000 ))
-        fi
+        case "$(cat "$h/name")" in
+          coretemp) cpu=$(( $(cat "$h/temp1_input") / 1000 )) ;;
+          it8689) board=$h ;;
+        esac
       done
       smi=$(command -v nvidia-smi || echo /run/current-system/sw/bin/nvidia-smi)
       gpu=$("$smi" --query-gpu=temperature.gpu --format=csv,noheader,nounits 2>/dev/null | head -n1 || true)
@@ -97,6 +100,12 @@ let
       if [ -n "$gpu" ]; then
         text="$text  󰢮 $gpu°"; tip="$tip\nGPU: $gpu °C"
         if [ "$gpu" -ge 83 ]; then class=hot; elif [ "$gpu" -ge 80 ] && [ "$class" = ok ]; then class=warm; fi
+      fi
+      if [ -n "$board" ]; then
+        en=$([ "$(cat "$XDG_RUNTIME_DIR/system-language" 2>/dev/null)" = en ] && echo 1 || true)
+        fans=$(cat "$board"/fan[234]_input 2>/dev/null | paste -sd/ || true)
+        tip="$tip\n$([ -n "$en" ] && echo Pump || echo Bomba): $(cat "$board/fan1_input") rpm"
+        tip="$tip\n$([ -n "$en" ] && echo Fans || echo Ventiladores): $fans rpm"
       fi
       printf '{"text":"%s","tooltip":"%s","class":"%s"}\n' "$text" "$tip" "$class"
     '';
