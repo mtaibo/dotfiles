@@ -33,6 +33,40 @@ let
     '';
   };
   cap = "/run/wrappers/bin/sudo -n ${cpuGameCap}/bin/cpu-game-cap";
+
+  # `ubisoft-quiet gamemoderun %command%` in a Ubisoft game's launch
+  # options: when the game's .exe exits, close Ubisoft Connect too, which
+  # otherwise stays open and keeps Steam showing the game as running. The
+  # .exe exits and comes back once at launch (it starts Ubisoft Connect,
+  # which relaunches it), so it only counts as closed after 30 s gone.
+  ubisoftQuiet = pkgs.writeShellApplication {
+    name = "ubisoft-quiet";
+    runtimeInputs = [ pkgs.coreutils pkgs.procps ];
+    text = ''
+      exe=""
+      for a in "$@"; do
+        case "$a" in *.exe | *.EXE) exe=$(basename "$a") ;; esac
+      done
+      "$@" &
+      pid=$!
+      if [ -n "$exe" ]; then
+        comm=''${exe:0:15}
+        running() { pgrep -x "$comm" > /dev/null; }
+        seen=0
+        while kill -0 "$pid" 2> /dev/null; do
+          if running; then seen=1
+          elif [ "$seen" = 1 ]; then
+            gone=0
+            while ! running && [ "$gone" -lt 30 ]; do sleep 1; gone=$((gone + 1)); done
+            running || break
+          fi
+          sleep 2
+        done
+        pkill -f 'Ubisoft Game Launcher' || true
+      fi
+      wait "$pid"
+    '';
+  };
 in {
   # One Steam library for every account, so a game installed by one is
   # installed for all. The files live once in /srv/steam (root only); each
@@ -77,7 +111,7 @@ in {
 
     # `mangohud %command%` in a game's launch options: FPS, GPU and CPU load
     # overlay, to see which one holds a game back.
-    environment.systemPackages = [ pkgs.mangohud ];
+    environment.systemPackages = [ pkgs.mangohud ubisoftQuiet ];
 
     # `gamemoderun %command%` in a game's launch options: performance CPU
     # governor, higher priority and the power cap above while it runs.
