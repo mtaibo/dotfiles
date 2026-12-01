@@ -74,6 +74,34 @@ let
     '';
   };
 
+  # CPU and GPU temperatures next to the clock, read straight from the
+  # kernel (coretemp) and the NVIDIA driver; no GPU part on a machine without
+  # nvidia-smi. Turns orange from 80 °C and red from 90 °C (CPU) / 83 °C (GPU).
+  temps = pkgs.writeShellApplication {
+    name = "waybar-temps";
+    runtimeInputs = with pkgs; [ coreutils gnugrep ];
+    text = ''
+      cpu=""
+      for h in /sys/class/hwmon/hwmon*; do
+        if [ "$(cat "$h/name")" = coretemp ]; then
+          cpu=$(( $(cat "$h/temp1_input") / 1000 ))
+        fi
+      done
+      smi=$(command -v nvidia-smi || echo /run/current-system/sw/bin/nvidia-smi)
+      gpu=$("$smi" --query-gpu=temperature.gpu --format=csv,noheader,nounits 2>/dev/null | head -n1 || true)
+      text=""; tip=""; class=ok
+      if [ -n "$cpu" ]; then
+        text="󰻠 $cpu°"; tip="CPU: $cpu °C"
+        if [ "$cpu" -ge 90 ]; then class=hot; elif [ "$cpu" -ge 80 ]; then class=warm; fi
+      fi
+      if [ -n "$gpu" ]; then
+        text="$text  󰢮 $gpu°"; tip="$tip\nGPU: $gpu °C"
+        if [ "$gpu" -ge 83 ]; then class=hot; elif [ "$gpu" -ge 80 ] && [ "$class" = ok ]; then class=warm; fi
+      fi
+      printf '{"text":"%s","tooltip":"%s","class":"%s"}\n' "$text" "$tip" "$class"
+    '';
+  };
+
   # "Diosesmon" from the menu: starts the instance made from the server's
   # modpack straight into the server. On a machine without it yet, it imports
   # the pack's CurseForge zip from ~/downloads instead; Prism then picks up the
@@ -175,7 +203,7 @@ in {
       spacing = 0;
       fixed-center = true;
 
-      modules-left = [ "custom/clock" "custom/media" ];
+      modules-left = [ "custom/clock" "custom/temps" "custom/media" ];
       modules-center = [ "hyprland/workspaces" ];
       modules-right = [ "custom/recording" "custom/minecraft" "tray" "custom/bluetooth" "custom/language" "custom/notifications" "pulseaudio" ];
 
@@ -184,6 +212,12 @@ in {
         return-type = "json";
         interval = 5;
         signal = 8;
+      };
+
+      "custom/temps" = {
+        exec = "${temps}/bin/waybar-temps";
+        return-type = "json";
+        interval = 3;
       };
 
       # What's playing (hidden when nothing is); a click opens the popup. It reads
@@ -301,6 +335,7 @@ in {
 
       /* Islands: one dark, wallpaper-tinted pill per module. */
       #custom-clock,
+      #custom-temps,
       #custom-minecraft,
       #tray,
       #custom-bluetooth,
@@ -349,6 +384,14 @@ in {
 
       #workspaces button.urgent {
         color: @accent;
+      }
+
+      #custom-temps.warm {
+        color: ${c.withHashtag.base09};
+      }
+
+      #custom-temps.hot {
+        color: ${c.withHashtag.base08};
       }
 
       #pulseaudio.muted {
