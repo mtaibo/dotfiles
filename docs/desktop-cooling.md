@@ -1,6 +1,14 @@
 # Desktop cooling: overheating CPU (Dec 2026)
 
-The desktop's CPU runs far too hot. This is what was measured, what it points to, what the repo does about it and what is still open. Rerun the test in [`scripts/cooling-test.sh`](../scripts/cooling-test.sh) after any hardware change and add the numbers below.
+The desktop's CPU ran far too hot (100 °C in games, constant throttling). This is what was measured, what it points to, what the repo does about it and what is still open. Rerun the test in [`scripts/cooling-test.sh`](../scripts/cooling-test.sh) after any hardware change and add the numbers below.
+
+## Summary (Dec 1 2026)
+
+- **Cause:** power, not the cooler. With the board's default limits the 13700K draws up to 241 W in bursts, and at ~0.3 °C per watt above the coolant that is 100 °C in about a second. The cooler, the paste and the contact are fine (test 6).
+- **Fix:** the package is limited to **110 W** at all times and **90 W** while a game runs (gamemode). Desktop and 8-thread loads now stay around 80 °C; Far Cry 5 runs at 85–88 °C instead of 94–100 °C, with the same 100 fps (tests 6 and 7). Light loads still boost to 5.3 GHz.
+- **What didn't help:** new thermal paste (~3 °C), BIOS F25, the pump at full speed, capping the clock (4.0 GHz still drew 138 W). Undervolting is locked on F25.
+- **Side fixes along the way:** case fans that ignored Linux on some boots (old it87 driver, fixed with upstream's), BIOS F25 with Resizable BAR and XMP, Ubisoft Connect hidden and closed with the game, and a waybar CPU temperature that no longer jumps with a single core.
+- **BIOS is final** (see "BIOS settings now"): fans and limits are handled from Linux; no more BIOS changes are needed.
 
 ## Hardware
 
@@ -10,8 +18,8 @@ The desktop's CPU runs far too hot. This is what was measured, what it points to
 | Cooler | All-in-one liquid cooler, several years old, never serviced; pump on `CPU_FAN` |
 | Board | Gigabyte B760M DS3H DDR4 (BIOS code `8ARPT044`, Rev. 1.0 BIOS line), Super I/O ITE IT8689E |
 | GPU | Gigabyte RTX 4070 Eagle OC, 12 GB |
-| RAM | 16 GB DDR4 |
-| BIOS | **F14** (Sep 15 2023), CPU microcode 0x133 loaded by Linux |
+| RAM | 16 GB DDR4, one Kingston KF3200C16D4/16GX (single channel), XMP 3200 |
+| BIOS | **F25** since Dec 1 2026 (was F14, Sep 15 2023), microcode 0x137 |
 
 ## Symptoms
 
@@ -59,7 +67,7 @@ The CPU jumps to its limit within 3 seconds and drops back within 3 seconds. The
 ### Dec 1 afternoon: Far Cry 5 and fans that stopped responding
 
 - Far Cry 5's benchmark at 1440p custom ultra held its 100 fps lock (99 average, 95 minimum) with the RTX 4070 at 51 °C, but the CPU sat at **99–100 °C the whole time** (before the repaste).
-- The case fans were stuck at **~945 / 1045 / 730 rpm** whatever they were told: `fan-curve` was writing PWM 255, the driver reported `pwm_enable` 0 ("full speed"), and a manual test (service stopped, `pwm_enable` 1) gave the same rpm at 30 % (77), 98 % (250) and 100 % (255). - Two minutes after a reboot it was still the same: an 8-thread load took `fan-curve` from PWM 76 to 255 and the fans stayed at ~930 / 1035 / 720 rpm. **Ten minutes later they obeyed again**: ~700 / 740 / 555 rpm at 30 %, up to **1540 / 1980 / 1220 rpm** at 100 % within 15 s, and back down step by step. So the fans and headers do follow PWM; the IT8689E stops obeying now and then, for hours before the reboot and for minutes after it. Cause unknown; the ACPI/driver clash through `ignore_resource_conflict=1` is still the main suspect.
+- The case fans were stuck at **~945 / 1045 / 730 rpm** whatever they were told: `fan-curve` was writing PWM 255, the driver reported `pwm_enable` 0 ("full speed"), and a manual test (service stopped, `pwm_enable` 1) gave the same rpm at 30 % (77), 98 % (250) and 100 % (255). - Two minutes after a reboot it was still the same: an 8-thread load took `fan-curve` from PWM 76 to 255 and the fans stayed at ~930 / 1035 / 720 rpm. **Ten minutes later they obeyed again**: ~700 / 740 / 555 rpm at 30 %, up to **1540 / 1980 / 1220 rpm** at 100 % within 15 s, and back down step by step. So the fans and headers do follow PWM; the IT8689E stops obeying now and then, for hours before the reboot and for minutes after it. Cause unknown at the time; found in test 5 (the old it87 driver).
 - `fan-curve` now puts `pwm_enable` back to 1 whenever it changes and logs `fans not following` when the fans stay under 1100 rpm after 30 s at ≥ 90 % (`journalctl -u fan-curve`).
 - Meanwhile the liquid isn't the problem: with the game open but idle, the CPU sat at 36–37 °C (it can't be colder than the coolant), and it drops from 100 to ~40 °C within 2–4 s of the load stopping.
 
@@ -94,7 +102,7 @@ New thermal paste, same cooler and BIOS F14, `fan-curve` running. The fans follo
 
 BIOS F25 (microcode 0x137), Intel Default Settings *Performance* (power limits 125 W / 241 W), Resizable BAR on, pump (`CPU_FAN`) on *Full Speed* in Smart Fan 6 (~3800 rpm all the time instead of 2200 idle).
 
-- 8 threads, 30 s: still **100 °C within 1 s**, 5.0–5.2 GHz, ~1700 throttle events; 41–45 °C 2 s after. Neither the BIOS nor the faster pump changed it: the contact is still the bottleneck.
+- 8 threads, 30 s: still **100 °C within 1 s**, 5.0–5.2 GHz, ~1700 throttle events; 41–45 °C 2 s after. Neither the BIOS nor the faster pump changed it. (Read then as the contact being the bottleneck; test 6 showed it is the power.)
 - **Why the case fans got stuck:** register dumps (`isadump 0xa45 0xa46`) showed the chip in manual mode with exactly the duty Linux wrote, yet on some boots the fans stayed at ~940 / 1015 / 750 rpm (the BIOS curve's speed) whatever the duty, on any Smart Fan 6 mode (*Auto*, *PWM*, *Voltage*). ACPI and OpenRGB weren't touching it; the `left manual mode` lines were only the driver reporting a duty of 255 as `pwm_enable` 0. Cause: on Gigabyte boards the IT8689E's firmware curve has extra vectors (banks 2–3) that override the manual duty, and nixpkgs' it87 (June 2024) doesn't know them ([frankcrawford/it87 #96](https://github.com/frankcrawford/it87/issues/96)). Upstream master (Nov 27 2026) disables them; with it the fans follow pwm2–4 from boot: 710 / 825 / 568 rpm at 30 %, 1550 / 1970 / 1236 at 99 %. The new driver names the sensor `it8689_<board id>`. Smart Fan 6 is left on *Voltage*.
 
 ### Test 6: power and temperature (Dec 1 2026, night)
@@ -128,6 +136,16 @@ Same settings as before (1440p, 100 fps lock, held at 100 fps the whole time), p
 
 ## Diagnosis
 
+### Why it heats and cools in seconds
+
+The heat comes out of the cores, a few square millimetres of silicon with almost no mass to store it. For the cooler to carry 150 W away, the heat has to cross the silicon, the solder, the lid, the paste and the cold plate, and that only happens with a large temperature difference between the core and the liquid. That difference builds up in well under a second when the load starts and is gone just as fast when it stops. The liquid, with far more mass, changes over minutes; that's why idle returns to 36–40 °C within 2–4 s.
+
+Roughly: **core temperature ≈ coolant + 0.3 °C × package watts** (hottest core a bit more). 44 W → ~50 °C, 110 W → ~80 °C with an even load, 150 W → 100 °C. Any high-power desktop CPU behaves like this. A bad contact would also heat fast, but it would be hot at low power too and the °C per watt wouldn't be a straight line; here it is (test 6).
+
+Games are worse than an even 8-thread load at the same power: a few threads load the hottest cores hard, so 110 W reached 94–99 °C in Far Cry 5 while the 8-thread test stayed at 80 °C. Hence 90 W while gaming.
+
+### Before and after test 6
+
 **Revised after test 6: the cooling works (~0.3 °C/W). The CPU hits 100 °C because, without limits, it boosts to 150–240 W, more than any ordinary cooler holds below 100 °C. A 110 W power limit fixes it. The repaste didn't help because the contact wasn't the bottleneck.** The points below are the reasoning before test 6; they still rule out the loop, but the "bad contact" reading was wrong: fast rises and falls come from the die's small size and high power density, not from a bad contact.
 
 - **A weak loop** (pump not moving enough, air in the loop, clogged radiator) lets the liquid heat up. The CPU temperature then rises over minutes and falls slowly when the load stops. Here the liquid barely warms (idle is 29 °C before and 34 °C after three minutes of load, even with the fans at ~900 rpm), and the pump answers the load.
@@ -150,6 +168,15 @@ Same settings as before (1440p, 100 fps lock, held at 100 fps the whole time), p
 - Far Cry 5's `gamerprofile.xml` (same idea, backup `.bak-2026-12-01`): borderless 2560×1440, geometry and vegetation high, the rest ultra, TAA, no motion blur, FOV 90, 100 fps lock, HD textures (DLC 903840) on; Steam launch options `ubisoft-quiet gamemoderun %command%`.
 - Far Cry 6's `gamerprofile.xml` (in its Proton prefix, backup `.bak-2026-12-01` next to it): custom quality with geometry and vegetation on medium (the CPU-heavy ones), everything else ultra, a 100 fps lock and the free HD texture pack (DLC 2432590).
 
+## Checking it
+
+- Power limits: `cat /sys/class/powercap/intel-rapl:0/constraint_{0,1}_power_limit_uw` → 110000000 each, 90000000 with a game open (and `/run/cpu-game-cap` present). Wrong after a resume or rebuild: `sudo systemctl start cpu-power-limit`.
+- Real power and clocks while playing: `sudo turbostat --quiet --show Busy%,Bzy_MHz,PkgWatt --interval 5`.
+- Fans: `journalctl -u fan-curve -b` should have no `fans not following`; the waybar tooltip shows pump and fan rpm. 30 % is ~700 rpm, 100 % ~1550–1970 rpm.
+- Gamemode hooks: `journalctl --user -b | grep -i gamemode` if the 90 W cap doesn't apply (the old script failed silently with exit 127).
+- Ubisoft Connect: `pgrep -a upc.exe` should be empty ~30 s after closing the game.
+- Hot again at the same watts (well above 0.3 °C/W)? Then it is the cooler: rerun `scripts/cooling-test.sh` and compare with tests 4–6.
+
 ## Still to do
 
 1. ~~Repaste the CPU~~: done Dec 1 2026, only ~3 °C better (test 4).
@@ -170,7 +197,23 @@ Asked on Dec 1 2026, after months of gaming at 100 °C. Probably not much, but i
 - Signs to watch: games crashing at random (e.g. "out of video memory" with VRAM to spare), Steam unpack/verify errors, builds that fail and pass on retry, Windows BSODs under load.
 - Intel extended the warranty on boxed 13th/14th gen CPUs to 5 years for this issue.
 
-## BIOS update
+## BIOS settings now
+
+Flashed to F25 on Dec 1 2026 with Q-Flash; Secure Boot was still on afterwards (`sbctl status`). Everything else is *Load Optimized Defaults* plus:
+
+| Setting | Value | Why |
+|---|---|---|
+| Intel Default Settings | *Performance* (125 W / 241 W) | Linux lowers it to 110 W / 90 W anyway |
+| Above 4G Decoding, Re-Size BAR | *Enabled* | Resizable BAR (`nvidia-smi -q` BAR1: 16384 MiB instead of 256) |
+| XMP | DDR4-3200 | stress-ng 10 min `--verify` passed |
+| Intel PTT (fTPM) | *Enabled* | Windows 11 |
+| CSM | *Disabled* | UEFI boot |
+| Smart Fan 6, `CPU_FAN` (pump) | *Full Speed* | ~3800 rpm all the time; the pump is the board's, not Linux's |
+| Smart Fan 6, `SYS_FAN1–3` | *Voltage* | `fan-curve` drives them from Linux |
+
+If a BIOS reset ever happens, set these again; nothing else matters for this.
+
+## BIOS update (how it was done)
 
 Gigabyte's site sits behind Akamai and refuses scripted requests. [flashmyboard.com](https://flashmyboard.com/mb/Gigabyte_B760M_DS3H_DDR4_(rev._1.0)) lists the versions and links to Gigabyte's own download server.
 
@@ -193,7 +236,7 @@ Before flashing, check:
 - Write down whether **XMP** is on and the RAM speed: the update resets everything.
 - No risk of a power cut during the flash.
 
-1. Copy `B760MDS3HDDR4.F25` to the root of a FAT32 USB stick (done, see "Still to do").
+1. Copy `B760MDS3HDDR4.F25` to the root of a FAT32 USB stick.
 2. Reboot, press **Del** for the BIOS, open **Q-Flash** (**End**), choose *Update BIOS* and pick the file (full update, Intel ME included if it asks). Don't power off during the update: it takes a few minutes and may reboot more than once.
 3. In the new BIOS:
    - *Load Optimized Defaults*.
