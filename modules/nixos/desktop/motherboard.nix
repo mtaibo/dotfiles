@@ -282,8 +282,17 @@ in {
   # it87 doesn't know; the out-of-tree driver does (only after a reboot: the
   # running kernel keeps loading modules from the booted system). Gigabyte's
   # ACPI claims the chip's ports too, hence ignore_resource_conflict. Speeds
-  # show up in `sensors`.
-  boot.extraModulePackages = [ config.boot.kernelPackages.it87 ];
+  # show up in `sensors`. The package installs it87.ko next to the kernel's
+  # it87.ko.xz, and depmod indexes the kernel's; moved into updates/, which
+  # depmod searches first, it wins.
+  boot.extraModulePackages = [
+    (pkgs.runCommand "it87-updates" { } ''
+      for d in ${config.boot.kernelPackages.it87}/lib/modules/*; do
+        mkdir -p "$out/lib/modules/$(basename "$d")/updates"
+        cp "$d/kernel/drivers/hwmon/it87.ko" "$out/lib/modules/$(basename "$d")/updates/"
+      done
+    '')
+  ];
   boot.extraModprobeConfig = ''
     options it87 ignore_resource_conflict=1
   '';
