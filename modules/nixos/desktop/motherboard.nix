@@ -285,9 +285,25 @@ in {
   # show up in `sensors`. The package installs it87.ko next to the kernel's
   # it87.ko.xz, and depmod indexes the kernel's; moved into updates/, which
   # depmod searches first, it wins.
-  boot.extraModulePackages = [
+  #
+  # nixpkgs' it87 is from June 2024. On Gigabyte boards the IT8689E's
+  # firmware curve has extra vectors (banks 2–3) that override the manual
+  # duty, so pwm writes only worked on some boots (Dec 1 2026: fans stuck at
+  # ~940 rpm whatever Linux wrote). Upstream master disables them
+  # (frankcrawford/it87 #96, fixed Nov 2026).
+  boot.extraModulePackages = let
+    it87 = config.boot.kernelPackages.it87.overrideAttrs (_: {
+      version = "unstable-2026-11-27";
+      src = pkgs.fetchFromGitHub {
+        owner = "frankcrawford";
+        repo = "it87";
+        rev = "8fdc406fff148c033d7535a1ac3d905f77edf3cb";
+        hash = "sha256-y1V5+s173E/9nK46TayykYIki1NpNOjOxNKpk2DRmMQ=";
+      };
+    });
+  in [
     (pkgs.runCommand "it87-updates" { } ''
-      for d in ${config.boot.kernelPackages.it87}/lib/modules/*; do
+      for d in ${it87}/lib/modules/*; do
         mkdir -p "$out/lib/modules/$(basename "$d")/updates"
         cp "$d/kernel/drivers/hwmon/it87.ko" "$out/lib/modules/$(basename "$d")/updates/"
       done
@@ -303,6 +319,11 @@ in {
   # 2 s and slow down 2, so short bursts don't make them surge. The pump
   # (pwm1, CPU_FAN) is left to the board: it already speeds itself up.
   # Stopping the service hands the fans back to the BIOS curve.
+  #
+  # Needs SYS_FAN1–3 on "Voltage" in the BIOS (Smart Fan 6 → Fan Control
+  # Mode). On "Auto" the board picks the mode at every boot and the fans
+  # sometimes ignore the chip (stuck at ~940 rpm); on "PWM" two of them run
+  # flat out whatever the duty. On "Voltage" all three follow pwm2–4.
   systemd.services.fan-curve = {
     description = "Case fans following the CPU temperature";
     wantedBy = [ "multi-user.target" ];
@@ -311,7 +332,7 @@ in {
     script = ''
       find_hwmon() {
         for x in /sys/class/hwmon/hwmon*; do
-          [ "$(cat "$x/name")" = "$1" ] && { echo "$x"; return; }
+          case "$(cat "$x/name")" in "$1" | "$1"_*) echo "$x"; return ;; esac
         done
         return 1
       }
@@ -338,13 +359,30 @@ in {
         fi
       }
 
+      # Top out at 254: with the duty at 255 the driver reports `pwm_enable`
+      # 0 ("full speed"). Put manual mode back if anything else changes it,
+      # and log when the fans haven't sped up after 30 s at 90 % or more
+      # (they reach ~1500 rpm at 100 %), e.g. if the BIOS goes back to "Auto".
+      slow=0
       cur=30
       while :; do
         want=$(target $(( $(cat "$c/temp1_input") / 1000 )))
         if [ "$want" -gt "$cur" ]; then cur=$(( want - cur > 10 ? cur + 10 : want ))
         elif [ "$want" -lt "$cur" ]; then cur=$(( cur - want > 2 ? cur - 2 : want ))
         fi
-        for n in $fans; do echo $(( cur * 255 / 100 )) > "$h/pwm$n"; done
+        for n in $fans; do
+          if [ "$(cat "$h/pwm''${n}_enable")" != 1 ]; then
+            echo "pwm$n left manual mode ($(cat "$h/pwm''${n}_enable")), setting it back"
+            echo 1 > "$h/pwm''${n}_enable"
+          fi
+          echo $(( cur * 254 / 100 )) > "$h/pwm$n"
+        done
+        if [ "$cur" -ge 90 ] && [ "$(cat "$h/fan2_input")" -lt 1100 ]; then
+          slow=$(( slow + 1 ))
+          [ "$slow" -eq 15 ] && echo "fans not following: PWM $cur %, rpm $(cat "$h/fan2_input") $(cat "$h/fan3_input") $(cat "$h/fan4_input")"
+        else
+          slow=0
+        fi
         sleep 2
       done
     '';

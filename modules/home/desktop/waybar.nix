@@ -87,7 +87,7 @@ let
       for h in /sys/class/hwmon/hwmon*; do
         case "$(cat "$h/name")" in
           coretemp) cpu=$(( $(cat "$h/temp1_input") / 1000 )) ;;
-          it8689) board=$h ;;
+          it8689 | it8689_*) board=$h ;;  # newer it87 appends the board id
         esac
       done
       smi=$(command -v nvidia-smi || echo /run/current-system/sw/bin/nvidia-smi)
