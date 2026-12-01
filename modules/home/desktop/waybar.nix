@@ -1,4 +1,4 @@
-{ config, lib, pkgs, ... }:
+{ config, lib, pkgs, osConfig ? null, ... }:
 let
   c = config.lib.stylix.colors;
   # "rrggbb" -> "r, g, b" so the CSS can use rgba() with Stylix colours.
@@ -99,6 +99,27 @@ let
         if [ "$gpu" -ge 83 ]; then class=hot; elif [ "$gpu" -ge 80 ] && [ "$class" = ok ]; then class=warm; fi
       fi
       printf '{"text":"%s","tooltip":"%s","class":"%s"}\n' "$text" "$tip" "$class"
+    '';
+  };
+
+  # LED island, only where the system sets the LEDs (motherboard.nix): a bulb
+  # in the general colour (an empty one when everything is off); a click
+  # opens the popup (leds.nix).
+  hasRgb = osConfig != null && osConfig.systemd.services ? rgb-color;
+  leds = pkgs.writeShellApplication {
+    name = "waybar-leds";
+    excludeShellChecks = [ "SC2016" ];
+    runtimeInputs = [ pkgs.jq ];
+    text = ''
+      /run/current-system/sw/bin/rgb-set status | jq -c '
+        (if .lang == "en" then "Click: LED settings" else "Clic: ajustes de los LEDs" end) as $click
+        | if .on then
+            {text: "<span foreground=\"#\(.color)\">󰌵</span>", class: "on",
+             tooltip: "LEDs: #\(.color)\n\($click)"}
+          else
+            {text: "󰌶", class: "off",
+             tooltip: ((if .lang == "en" then "LEDs off" else "LEDs apagados" end) + "\n" + $click)}
+          end'
     '';
   };
 
@@ -203,7 +224,8 @@ in {
       spacing = 0;
       fixed-center = true;
 
-      modules-left = [ "custom/clock" "custom/temps" "custom/media" ];
+      modules-left = [ "custom/clock" "custom/temps" ]
+        ++ lib.optional hasRgb "custom/leds" ++ [ "custom/media" ];
       modules-center = [ "hyprland/workspaces" ];
       modules-right = [ "custom/recording" "custom/minecraft" "tray" "custom/bluetooth" "custom/language" "custom/notifications" "pulseaudio" ];
 
@@ -218,6 +240,14 @@ in {
         exec = "${temps}/bin/waybar-temps";
         return-type = "json";
         interval = 3;
+      };
+
+      "custom/leds" = lib.mkIf hasRgb {
+        exec = "${leds}/bin/waybar-leds";
+        return-type = "json";
+        interval = "once";
+        signal = 12;
+        on-click = "leds-popup";
       };
 
       # What's playing (hidden when nothing is); a click opens the popup. It reads
@@ -336,6 +366,7 @@ in {
       /* Islands: one dark, wallpaper-tinted pill per module. */
       #custom-clock,
       #custom-temps,
+      #custom-leds,
       #custom-minecraft,
       #tray,
       #custom-bluetooth,
@@ -392,6 +423,10 @@ in {
 
       #custom-temps.hot {
         color: ${c.withHashtag.base08};
+      }
+
+      #custom-leds.off {
+        color: @muted;
       }
 
       #pulseaudio.muted {

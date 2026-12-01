@@ -11,6 +11,7 @@
     ./hyprlock.nix
     ./kitty.nix
     ./language.nix
+    ./leds.nix
     ./netflix-pip.nix
     ./obs.nix
     ./screenrec.nix

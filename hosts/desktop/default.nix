@@ -3,6 +3,7 @@
     ./hardware-configuration.nix
     ../../modules/nixos/workstation.nix
     ../../modules/nixos/desktop/nvidia.nix
+    ../../modules/nixos/desktop/motherboard.nix
   ];
 
   networking.hostName = "desktop";
