@@ -12,6 +12,7 @@
     ./kitty.nix
     ./language.nix
     ./leds.nix
+    ./mouse.nix
     ./netflix-pip.nix
     ./obs.nix
     ./screenrec.nix
