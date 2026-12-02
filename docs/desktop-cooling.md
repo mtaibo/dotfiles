@@ -6,6 +6,7 @@ The desktop's CPU ran far too hot (100 °C in games, constant throttling). This 
 
 - **Cause:** power, not the cooler. With the board's default limits the 13700K draws up to 241 W in bursts, and at ~0.3 °C per watt above the coolant that is 100 °C in about a second. The cooler, the paste and the contact are fine (test 6).
 - **Fix:** the package is limited to **110 W** at all times and **90 W** while a game runs (gamemode). Desktop and 8-thread loads now stay around 80 °C; Far Cry 5 runs at 85–88 °C instead of 94–100 °C, with the same 100 fps (tests 6 and 7). Light loads still boost to 5.3 GHz.
+- **Long sessions (Dec 2):** after ~2 h of play 90 W reached 94–97 °C again (test 8; not the coolant, which stays ~35 °C, but how hard the game loads a few cores), so the limit now also follows the temperature: it drops in 5 W steps while the ~20 s average is at 87 °C or more (down to 60 W) and climbs back when it's at 80 °C or less.
 - **What didn't help:** new thermal paste (~3 °C), BIOS F25, the pump at full speed, capping the clock (4.0 GHz still drew 138 W). Undervolting is locked on F25.
 - **Side fixes along the way:** case fans that ignored Linux on some boots (old it87 driver, fixed with upstream's), BIOS F25 with Resizable BAR and XMP, Ubisoft Connect hidden and closed with the game, and a waybar CPU temperature that no longer jumps with a single core.
 - **BIOS is final** (see "BIOS settings now"): fans and limits are handled from Linux; no more BIOS changes are needed.
@@ -15,18 +16,31 @@ The desktop's CPU ran far too hot (100 °C in games, constant throttling). This 
 | Part | What |
 |---|---|
 | CPU | Intel Core i7-13700K (8 P-cores, 8 E-cores; P-cores up to 5.3–5.4 GHz) |
-| Cooler | All-in-one liquid cooler, several years old, never serviced; pump on `CPU_FAN` |
+| Cooler | NZXT Kraken all-in-one (ring-lit pump with the NZXT logo, one NZXT 120 mm fan on the radiator: most likely a Kraken M22), several years old, never serviced; pump on `CPU_FAN`, radiator at the top of the case |
 | Board | Gigabyte B760M DS3H DDR4 (BIOS code `8ARPT044`, Rev. 1.0 BIOS line), Super I/O ITE IT8689E |
 | GPU | Gigabyte RTX 4070 Eagle OC, 12 GB |
 | RAM | 16 GB DDR4, one Kingston KF3200C16D4/16GX (single channel), XMP 3200 |
 | BIOS | **F25** since Dec 1 2026 (was F14, Sep 15 2023), microcode 0x137 |
+
+## Airflow (checked by hand, Dec 2 2026)
+
+Found by switching each `SYS_FAN` header off in turn and feeling the air:
+
+| Header | Fan | Direction |
+|---|---|---|
+| `CPU_FAN` (fan1) | The AIO pump, in the block on the CPU | Moves the liquid, no airflow |
+| `SYS_FAN1` (fan2) | One fan, rear wall, top | Exhaust |
+| `SYS_FAN2` (fan3) | The radiator's only fan, top of the case | Intake: outside air through the radiator into the case |
+| `SYS_FAN3` (fan4) | Triple front fan | Intake |
+
+The radiator taking outside air is the best case for the CPU (coldest air available); flipping it to exhaust would feed it air warmed by the GPU. The air coming out under the radiator feels cold even while it works: ~2 m³/min carrying 90 W only warms 2–3 °C. The pump whines and tilting the case changes the sound (some air in the loop), but the coolant stays ~35 °C in games (test 9), so the radiator copes.
 
 ## Symptoms
 
 - Far Cry 6 at 1440p High stuck around 80 fps with the GPU at ~40 % load: two game threads pegged at 100 %, so CPU-bound.
 - CPU package at **93–98 °C** in that game, cores up to 94 °C; **~260,000 thermal-throttle events in the first hour** after boot (167 in 5 s while playing).
 - Steam unpacking a download alone (about 6 cores) also took it to 100 °C.
-- A soft whine from inside the case, suspected to be the liquid cooler's pump.
+- A soft whine from inside the case. It goes on with all three case fans off (Dec 2 2026), so it's the liquid cooler's pump. The radiator fan is clean.
 - The GPU stays cool (54 °C at 81 % load): only the CPU has the problem.
 
 ## Tests
@@ -134,6 +148,25 @@ Same settings as before (1440p, 100 fps lock, held at 100 fps the whole time), p
 - **90 W** (gamemode's `cpu-game-cap`): **85–88 °C**, still 100 fps, a handful of throttle events per 10 s instead of constant throttling.
 - The old 4.9 GHz cap had never applied: gamemoded's PATH has no `cat`, so the script exited with 127.
 
+### Test 8: two hours of Far Cry 5 (Dec 2 2026)
+
+Same game and settings, 90 W cap applied (`/run/cpu-game-cap` present), case fans at 100 % (1480 / 1960 / 1225 rpm), pump ~3730 rpm, GPU 51 °C at 125 W. After 2 h 06 min of play, one minute of samples every 5 s:
+
+- Package **85–95 °C** (waybar average 93 °C), hottest core 83–92 °C at ~4.5 GHz average.
+- The **least-loaded cores sat at 57–62 °C**; with the game open and idle at the start of a session they were at 36–37 °C (Dec 1).
+
+Read at first as the coolant warming ~20 °C over the session, but those "least-loaded" cores were still busy with the game; test 9 measured the coolant directly and it stays ~35 °C. The 94–97 °C come from how the game loads a few cores (scenes, menus and loading screens load them hardest), not from a saturated radiator. Either way a fixed 90 W isn't always enough, so `cpu-power-limit` now lowers the limit while the temperature stays high (see "What the repo does about it").
+
+### Test 9: 25 min of Far Cry 5, case open (Dec 2 2026)
+
+90 W cap, logged every 10 s; radiator fan ~1950 rpm, pump ~3770 rpm the whole time.
+
+- Package 80–85 °C within a minute, then **78–97 °C, mostly 80–90 °C**, for the rest; the 90–97 °C peaks line up with the GPU at 41–42 °C (menus, loading).
+- Least-busy core 46–56 °C, flat from minute 5 on.
+- **Coolant:** ~1 min after closing the game the coolest cores were at 32–35 °C (the board's ambient-side sensors read 28–29 °C). Cores at idle sit a couple of degrees above the coolant, so in-game it is around **35 °C, ~5–8 °C over the room air**: a healthy loop for 90 W, even on 120 mm and with some air inside.
+- So the temperature is almost all between the hottest cores and the coolant (~50 °C at the hottest core in game, where a few threads carry the load): a bigger radiator would lower the coolant by a few degrees and the CPU by about as much, not by 20.
+
+
 ## Diagnosis
 
 ### Why it heats and cools in seconds
@@ -162,7 +195,7 @@ Games are worse than an even 8-thread load at the same power: a few threads load
   - `ubisoft-quiet`: Far Cry 5's launch options are `ubisoft-quiet gamemoderun %command%`. It closes Ubisoft Connect 30 s after `FarCry5.exe` exits, so Steam stops showing the game as running. Ubisoft Connect's window is sent to a hidden workspace (`hyprland.nix`), since the game needs it running and it logs in on its own.
 - `modules/nixos/desktop/motherboard.nix`:
   - Out-of-tree `it87` driver for the IT8689E, installed under `updates/` so depmod prefers it over the kernel's (which says "No such device"). It gives `sensors` the pump (`fan1`) and the case fans (`fan2`–`fan4`). Module changes only apply after a reboot.
-  - `cpu-power-limit.service`: package power limited to 110 W (PL1 and PL2) at boot and after resume (test 6); 90 W instead if a game is running (a rebuild mid-game used to put 110 W back).
+  - `cpu-power-limit.service`: a loop that holds the package power limit (PL1 and PL2) at 110 W, or at 90 W while a game runs (`/run/cpu-game-cap`, tests 6 and 7). Every 5 s it averages the package temperature (~20 s): at 87 °C or more it lowers the limit 5 W (down to 60 W), at 80 °C or less it raises it 2 W back to that ceiling, waiting 15 s after each change (test 8). It also rewrites the limit if anything else changes it (resume, firmware, a rebuild). Every change is logged.
   - `fan-curve.service`: case fans (pwm2–4) follow the CPU: 30 % up to 45 °C, 50 % at 65, 70 % at 75, 100 % from 85; up 10 points per 2 s at most, down 2. The pump is left to the board. Stopping the service hands the fans back to the BIOS curve. Needs `SYS_FAN1–3` on *Voltage* in Smart Fan 6 (test 5); tops out at PWM 254 and logs `fans not following` if they don't speed up.
 - `modules/home/desktop/waybar.nix`: CPU and GPU temperatures next to the clock; the tooltip has the pump and fan speeds. The CPU figure is the package temperature averaged over ~10 s, since the raw one jumps with whichever core is busy; the tooltip also shows the instant peak.
 - Far Cry 5's `gamerprofile.xml` (same idea, backup `.bak-2026-12-01`): borderless 2560×1440, geometry and vegetation high, the rest ultra, TAA, no motion blur, FOV 90, 100 fps lock, HD textures (DLC 903840) on; Steam launch options `ubisoft-quiet gamemoderun %command%`.
@@ -170,7 +203,7 @@ Games are worse than an even 8-thread load at the same power: a few threads load
 
 ## Checking it
 
-- Power limits: `cat /sys/class/powercap/intel-rapl:0/constraint_{0,1}_power_limit_uw` → 110000000 each, 90000000 with a game open (and `/run/cpu-game-cap` present). Wrong after a resume or rebuild: `sudo systemctl start cpu-power-limit`.
+- Power limits: `cat /sys/class/powercap/intel-rapl:0/constraint_{0,1}_power_limit_uw` → 110000000 each, at most 90000000 with a game open (and `/run/cpu-game-cap` present), lower when it runs hot. What the loop did: `journalctl -u cpu-power-limit -b` (one line per change, with the averaged temperature). If it keeps sitting at 60 W, the cooler is losing ground: check the radiator for dust and the fans.
 - Real power and clocks while playing: `sudo turbostat --quiet --show Busy%,Bzy_MHz,PkgWatt --interval 5`.
 - Fans: `journalctl -u fan-curve -b` should have no `fans not following`; the waybar tooltip shows pump and fan rpm. 30 % is ~700 rpm, 100 % ~1550–1970 rpm.
 - Gamemode hooks: `journalctl --user -b | grep -i gamemode` if the 90 W cap doesn't apply (the old script failed silently with exit 127).
@@ -185,7 +218,7 @@ Games are worse than an even 8-thread load at the same power: a few threads load
 4. ~~Case fans~~: fixed with the upstream it87 driver (test 5). If `journalctl -u fan-curve` shows `fans not following`, check the driver and that Smart Fan 6 is still on *Voltage*.
 5. Optionally, once the BIOS is updated, a 30–60 min stability test to rule out degradation (see below).
 6. **RAM in single channel:** one Kingston KF3200C16D4/16GX (16 GB) and three empty slots. A second module (same part, or its successor KF432C16BB/16) would give dual channel, which helps CPU-bound games; prices were very high in Dec 2026, so wait or buy used.
-7. ~~Game cap~~: now a 90 W power limit instead of a 4.9 GHz clock cap (test 7). If games still reach the 90s, lower it (80 W) before touching quality settings.
+7. ~~Game cap~~: now a 90 W power limit instead of a 4.9 GHz clock cap (test 7), lowered on its own when it still runs hot (test 8). Still to check after a long session: where the limit settles (`journalctl -u cpu-power-limit -b`) and whether Far Cry 5 keeps its 100 fps there. If it sinks to 60–70 W, check the coolant as in test 9 (CPU temperature a minute after closing the game): well above ~35 °C means the AIO is losing liquid.
 
 ## Has it degraded?
 
