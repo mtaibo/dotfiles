@@ -39,9 +39,20 @@ let
   # otherwise stays open and keeps Steam showing the game as running. The
   # .exe exits and comes back once at launch (it starts Ubisoft Connect,
   # which relaunches it), so it only counts as closed after 30 s gone.
+  #
+  # It also refocuses the game once its window shows up: Hyprland gives
+  # it focus, but the keyboard kept going to the hidden Ubisoft Connect
+  # window (Wine's foreground stayed there) until focus left the game and
+  # came back. So it jumps to an empty workspace and back, once per .exe
+  # instance, and only if the game window is the active one.
   ubisoftQuiet = pkgs.writeShellApplication {
     name = "ubisoft-quiet";
-    runtimeInputs = [ pkgs.coreutils pkgs.procps ];
+    runtimeInputs = [
+      pkgs.coreutils
+      pkgs.procps
+      pkgs.jq
+      config.programs.hyprland.package
+    ];
     text = ''
       exe=""
       for a in "$@"; do
@@ -52,9 +63,26 @@ let
       if [ -n "$exe" ]; then
         comm=''${exe:0:15}
         running() { pgrep -x "$comm" > /dev/null; }
+        refocused=""
+        refocus() {
+          [ -n "''${HYPRLAND_INSTANCE_SIGNATURE:-}" ] || return 0
+          local gpid win ws addr
+          gpid=$(pgrep -xo "$comm") || return 0
+          [ "$gpid" != "$refocused" ] || return 0
+          win=$(hyprctl activewindow -j 2> /dev/null) || return 0
+          [ "$(jq -r '.pid // empty' <<< "$win")" = "$gpid" ] || return 0
+          sleep 3
+          ws=$(jq -r '.workspace.id' <<< "$win")
+          addr=$(jq -r '.address' <<< "$win")
+          hyprctl dispatch workspace empty > /dev/null || return 0
+          sleep 0.3
+          hyprctl dispatch workspace "$ws" > /dev/null
+          hyprctl dispatch focuswindow "address:$addr" > /dev/null
+          refocused=$gpid
+        }
         seen=0
         while kill -0 "$pid" 2> /dev/null; do
-          if running; then seen=1
+          if running; then seen=1; refocus || true
           elif [ "$seen" = 1 ]; then
             gone=0
             while ! running && [ "$gone" -lt 30 ]; do sleep 1; gone=$((gone + 1)); done
