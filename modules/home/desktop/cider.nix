@@ -97,6 +97,10 @@ let
       # Under XWayland: natively on Wayland, the mini player shrinks the page to
       # the artwork while the tiled window keeps its size, leaving it in a
       # corner of an empty window; through X11 it fills the tile.
+      # Chromium dlopens libpulse and libnotify, which the package doesn't
+      # carry: without them audio fell back to raw ALSA (through PipeWire's
+      # ALSA plugin) and notifications were off.
+      export LD_LIBRARY_PATH=${pkgs.lib.makeLibraryPath [ pkgs.libpulseaudio pkgs.libnotify ]}''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}
       exec cider-2 --ozone-platform=x11 "$@"
     '';
   };
