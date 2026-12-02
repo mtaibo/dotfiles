@@ -15,7 +15,8 @@ let
       # shellcheck disable=SC1090
       [ -f "$file" ] && . "$file"
 
-      clamp() { awk -v v="$1" 'BEGIN { if (v < -1) v = -1; if (v > 1) v = 1; printf "%.2f", v }'; }
+      # clamp VALUE [DELTA]: VALUE + DELTA kept within -1..1.
+      clamp() { awk -v v="$1" -v d="''${2:-0}" 'BEGIN { v += d; if (v < -1) v = -1; if (v > 1) v = 1; printf "%.2f", v }'; }
       apply() {
         hyprctl --batch "keyword input:sensitivity $sens; keyword input:accel_profile $([ "$flat" = 1 ] && echo flat || echo adaptive)" >/dev/null
       }
@@ -68,10 +69,10 @@ let
           key+="$rest"
         fi
         case "$key" in
-          $'\e[C'|l) sens=$(clamp "$sens + 0.05") ;;
-          $'\e[D'|h) sens=$(clamp "$sens - 0.05") ;;
-          $'\e[A'|k) sens=$(clamp "$sens + 0.2") ;;
-          $'\e[B'|j) sens=$(clamp "$sens - 0.2") ;;
+          $'\e[C'|$'\eOC'|l) sens=$(clamp "$sens" 0.05) ;;
+          $'\e[D'|$'\eOD'|h) sens=$(clamp "$sens" -0.05) ;;
+          $'\e[A'|$'\eOA'|k) sens=$(clamp "$sens" 0.2) ;;
+          $'\e[B'|$'\eOB'|j) sens=$(clamp "$sens" -0.2) ;;
           a|A) flat=$((1 - flat)) ;;
           0) sens=0; flat=0 ;;
           "") save; printf '\033[H\033[J  Guardado para %s.\n' "$USER"; exit 0 ;;
