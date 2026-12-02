@@ -396,21 +396,52 @@ in {
   # Undervolting is locked on BIOS F25 (MSR 0x150 offsets read back 0). A
   # 110 W package limit (long and short term) keeps 8 threads at ~4.7 GHz
   # with the hottest core at ~80 °C, against ~5.0 GHz pinned at 100 °C
-  # (docs/desktop-cooling.md, test 6). Reapplied after resume in case the
-  # firmware puts its own limits back.
+  # (docs/desktop-cooling.md, test 6). While a game runs, steam.nix's
+  # cpu-game-cap leaves /run/cpu-game-cap and the ceiling is 90 W.
+  #
+  # A fixed limit isn't always enough: Far Cry 5 at 90 W ran at 85–88 °C in
+  # one session and 94–97 °C after two hours in another (tests 7 and 8),
+  # depending on how hard it loads a few cores. So the limit follows
+  # the package temperature averaged over ~20 s: down 5 W while it is at
+  # 87 °C or more, up 2 W while it is at 80 °C or less, between 60 W and the
+  # ceiling, waiting 15 s after each change. It also rewrites the limit if
+  # anything else changes it (resume, firmware, cpu-game-cap's restore).
   systemd.services.cpu-power-limit = {
-    description = "Cap the CPU package power at 110 W";
-    wantedBy = [ "multi-user.target" "post-resume.target" ];
-    after = [ "post-resume.target" ];
-    serviceConfig.Type = "oneshot";
-    # While a game runs, steam.nix's cpu-game-cap holds 90 W (and leaves
-    # /run/cpu-game-cap); keep that if this runs again then (a rebuild or a
-    # resume mid-game put 110 W back and the game went to 95–100 °C).
+    description = "Cap the CPU package power (110 W, 90 W in games, lower when hot)";
+    wantedBy = [ "multi-user.target" ];
+    path = [ pkgs.coreutils ];
     script = ''
       rapl=/sys/class/powercap/intel-rapl:0
-      limit=110000000
-      [ -e /run/cpu-game-cap ] && limit=90000000
-      for c in 0 1; do echo "$limit" > "$rapl/constraint_''${c}_power_limit_uw"; done
+      c=""
+      for x in /sys/class/hwmon/hwmon*; do
+        if [ "$(cat "$x/name")" = coretemp ]; then c=$x; fi
+      done
+      [ -n "$c" ] || { echo "no coretemp"; exit 1; }
+
+      limit=110
+      avg=$(( $(cat "$c/temp1_input") / 100 ))   # tenths of a degree
+      hold=0
+      while :; do
+        ceiling=110
+        if [ -e /run/cpu-game-cap ]; then ceiling=90; fi
+        avg=$(( (avg * 3 + $(cat "$c/temp1_input") / 100) / 4 ))
+        old=$limit
+        if [ "$hold" -gt 0 ]; then hold=$(( hold - 1 ))
+        elif [ "$avg" -ge 870 ] && [ "$limit" -gt 60 ]; then limit=$(( limit - 5 < 60 ? 60 : limit - 5 ))
+        elif [ "$avg" -le 800 ] && [ "$limit" -lt "$ceiling" ]; then limit=$(( limit + 2 ))
+        fi
+        if [ "$limit" -gt "$ceiling" ]; then limit=$ceiling; fi
+        if [ "$limit" != "$old" ]; then
+          hold=3
+          echo "''${limit} W (package $(( avg / 10 )) °C averaged, ceiling ''${ceiling} W)"
+        fi
+        for n in 0 1; do
+          f="$rapl/constraint_''${n}_power_limit_uw"
+          [ "$(cat "$f")" = "''${limit}000000" ] || echo "''${limit}000000" > "$f"
+        done
+        sleep 5
+      done
     '';
+    serviceConfig.Restart = "always";
   };
 }
