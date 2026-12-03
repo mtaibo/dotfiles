@@ -73,8 +73,43 @@ in {
   services.displayManager.sddm.wayland.compositorCommand = lib.mkForce
     "${weston-on-connected-gpu}/bin/weston-on-connected-gpu ${options.services.displayManager.sddm.wayland.compositorCommand.default}";
 
+  # The external monitor (a 27" Samsung at 1080p) is the only screen this
+  # laptop uses, and at the desktop's sizes everything looked too big on it.
+  # Hyprland's scale below 1 confused waybar and the wallpaper (the bar
+  # centred as if it were still 1920 wide), so the sizes are lowered instead.
+  stylix.fonts.sizes = lib.mkForce {
+    applications = 10;
+    desktop = 10;
+    popups = 10;
+    terminal = 11;
+  };
+
   home-manager.sharedModules = [{
     home.packages = [ laptop-screen ];
-    wayland.windowManager.hyprland.settings.exec-once = [ "laptop-screen" ];
+    wayland.windowManager.hyprland.settings = {
+      exec-once = [ "laptop-screen" ];
+      general = {
+        gaps_in = lib.mkForce 4;
+        gaps_out = lib.mkForce 8;
+      };
+    };
+
+    # Firefox ignores the font sizes above. The desktop's 1.2 is for its 27"
+    # at 1440p; this one has 3/4 of the pixels on the same size, so 0.9.
+    programs.firefox.profiles.default.settings."layout.css.devPixelsPerPx" = lib.mkForce "0.9";
+
+    programs.waybar.settings.main.tray.icon-size = lib.mkForce 16;
+    # After the bar's own style, so these win.
+    programs.waybar.style = lib.mkAfter ''
+      * { font-size: 14px; }
+      #custom-clock, #custom-temps, #custom-leds, #custom-minecraft, #tray,
+      #custom-bluetooth, #custom-language, #workspaces,
+      #custom-notifications, #pulseaudio, #custom-media {
+        padding: 8px 14px;
+      }
+      #workspaces { padding: 5px 9px; }
+      #workspaces button { padding: 2px 6px; }
+      #workspaces button.active { padding: 2px 10px; }
+    '';
   }];
 }
