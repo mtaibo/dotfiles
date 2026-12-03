@@ -26,10 +26,14 @@ For both languages:
   of #if blocks), each group a blank line apart:
   - system includes, then a blank line and the project's ("..."), each from
     the shortest line to the longest;
-  - #defines in their original order;
+  - #defines in their original order, with the #if blocks that hold only
+    #defines (`#ifndef N` / `#define N 1000` / `#endif`), a blank line
+    around each block; nothing past an #undef goes up;
   - one-line typedefs in their original order;
   - multi-line typedefs and struct/union/enum definitions from the longest to
     the shortest, a blank line between each, always after the types they use.
+    A type that uses a #define or a type that stays in place (inside an #if
+    with other code) stays in place too, so it never goes above it.
 - One blank line between top-level blocks, three around main. One-line
   functions written together stay together.
 
@@ -290,34 +294,102 @@ def format_c(text):
                     and v.lines[0].split()[1:2] == [name]:
                 guard, k = [u, v], k + 2
 
-    includes, defines, singles, multis = [], [], [], []
-    rest = []  # (unit, blank line before it)
-    cond, undef, blank = 0, False, False
+    # Top-level items: a unit, or a whole #if ... #endif block.
+    items = []  # (units, blank line before it)
+    cond, blank = 0, False
     for u in units[k:]:
         if u.kind == "blank":
-            blank = True
-            continue
-        hoist = cond == 0
-        if u.kind == "pp":
-            if u.directive in ("if", "ifdef", "ifndef"):
-                cond += 1
-            elif u.directive == "endif":
-                cond -= 1
-            elif u.directive == "undef":
-                undef = True
-            if hoist and not undef and u.directive == "include":
-                includes.append(u)
-            elif hoist and not undef and u.directive == "define":
-                defines.append(u)
+            if cond:
+                items[-1][0].append(u)
             else:
-                rest.append((u, blank))
-        elif hoist and is_typedef(u) and code_lines(u) == 1:
-            singles.append(u)
-        elif hoist and (is_typedef(u) or is_record(u)):
-            multis.append(u)
+                blank = True
+            continue
+        if cond:
+            items[-1][0].append(u)
         else:
-            rest.append((u, blank))
+            items.append(([u], blank))
         blank = False
+        if u.kind == "pp" and u.directive in ("if", "ifdef", "ifndef"):
+            cond += 1
+        elif u.kind == "pp" and u.directive == "endif":
+            cond = max(cond - 1, 0)
+
+    def is_block(us):
+        return us[0].kind == "pp" and us[0].directive in ("if", "ifdef",
+                                                           "ifndef")
+
+    def defined(u):
+        m = re.match(r"\s*#\s*define\s+([A-Za-z_]\w*)", u.lines[0])
+        return {m.group(1)} if m else set()
+
+    # A block of only #defines (`#ifndef N` / `#define N 1000` / `#endif`)
+    # goes up with them; nothing goes up past an #undef.
+    undef, kinds, pinned = False, [], set()
+    for us, _ in items:
+        if any(u.kind == "pp" and u.directive == "undef" for u in us):
+            undef = True
+        u = us[0]
+        if is_block(us):
+            only_defines = all(
+                v.kind in ("blank", "comment") or (v.kind == "pp" and v.directive
+                                                   not in ("include", "undef"))
+                for v in us)
+            kind = "define" if only_defines and not undef else "rest"
+        elif u.kind == "pp" and not undef and u.directive in ("include",
+                                                               "define"):
+            kind = u.directive
+        elif is_typedef(u) or is_record(u):
+            kind = "type"
+        else:
+            kind = "rest"
+        kinds.append(kind)
+        if kind == "rest":
+            for v in us:
+                pinned |= defined(v) if v.kind == "pp" else (
+                    names(v) if is_block(us) else set())
+
+    # A type that uses a #define or a type that stays in place stays too.
+    changed = True
+    while changed:
+        changed = False
+        for n, (us, _) in enumerate(items):
+            if kinds[n] == "type" and \
+                    (set(IDENT.findall(us[0].code)) - names(us[0])) & pinned:
+                kinds[n] = "rest"
+                pinned |= names(us[0])
+                changed = True
+
+    includes, defines, singles, multis = [], [], [], []
+    rest = []  # (unit, blank line before it)
+    for (us, blank), kind in zip(items, kinds):
+        u = us[0]
+        if kind == "include":
+            includes.append(u)
+        elif kind == "define":
+            if is_block(us):
+                lines = [l for v in us for l in lines_of(v)]
+                u = Unit("pp", lines, "")
+                u.block = True
+            defines.append(u)
+        elif kind == "type":
+            (singles if is_typedef(u) and code_lines(u) == 1
+             else multis).append(u)
+        else:
+            # Blank lines inside a block are kept.
+            for v in us:
+                if v.kind == "blank":
+                    blank = True
+                else:
+                    rest.append((v, blank))
+                    blank = False
+
+    # #ifndef blocks a blank line apart from the plain #defines around them.
+    define_lines = []
+    for n, u in enumerate(defines):
+        if n and (getattr(u, "block", False)
+                  or getattr(defines[n - 1], "block", False)):
+            define_lines.append("")
+        define_lines += lines_of(u)
 
     def key(u):
         line = u.lines[0].split("//")[0].split("/*")[0].rstrip()
@@ -330,7 +402,7 @@ def format_c(text):
                for l in lines_of(u)],
               [l for u in sorted(includes, key=key) if "<" not in u.lines[0]
                for l in lines_of(u)],
-              [l for u in defines for l in lines_of(u)],
+              define_lines,
               [l for u in top for l in lines_of(u)]]
     blocks += [lines_of(u) for u in placed]
     chunks = [(b, False) for b in blocks if b]
