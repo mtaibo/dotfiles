@@ -4,6 +4,7 @@
     ../../modules/home/starship.nix
     ../../modules/home/editors/nvim.nix
     ../../modules/home/fastfetch.nix
+    ../../modules/home/antigravity.nix
   ];
 
   home.username = "migueltaibo";

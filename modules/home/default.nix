@@ -3,6 +3,7 @@
     ./shell.nix
     ./starship.nix
     ./packages.nix
+    ./antigravity.nix
     ./fastfetch.nix
     ./editors/nvim.nix
     ./editors/vscode.nix
