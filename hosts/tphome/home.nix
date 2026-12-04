@@ -38,6 +38,7 @@
     pkgs.dnsmasq
     valgrind
     pkgsUnstable.claude-code
+    pkgsUnstable.antigravity-cli
   ];
 
   home.file.".hushlogin".text = "";

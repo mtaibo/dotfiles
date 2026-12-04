@@ -6,6 +6,7 @@
     zip
     pkgs.opencode
     pkgsUnstable.claude-code
+    pkgsUnstable.antigravity-cli
     nodejs_22
     ocaml
     opam

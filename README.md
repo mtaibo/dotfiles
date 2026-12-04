@@ -64,7 +64,7 @@ The Raspberry Pi 5 that hosts [tphome](https://github.com/mtaibo/tphome) and my 
 | **Terminal** | Kitty with SF Mono + ligatures on the Mac, FiraCode Nerd Font (themed by Stylix) on Linux |
 | **Editors** | Neovim on LazyVim, set up as an IDE for C/C++, Java and OCaml (LSP, debugger, tests, VS Code shortcuts), cheat sheet in [NVIM.md](NVIM.md), and VS Code (One Dark Pro, extensions declared in Nix) |
 | **CLI tools** | eza, bat, git, GitHub CLI |
-| **AI** | Claude Code and OpenCode |
+| **AI** | Claude Code, Antigravity CLI and OpenCode |
 | **Languages** | Node.js, Java 21 + Maven, OCaml + opam |
 | **Desktop (Linux)** | Hyprland, Stylix, Waybar, hyprlock, dunst, SDDM with a custom QML theme, Secure Boot (lanzaboote), NVIDIA, Firefox with the GNOME theme coloured by Stylix and uBlock Origin |
 | **macOS extras** | Fonts, Kitty icon, Automator fullscreen shortcut, Colima + Docker, XcodeGen, Rosetta |
