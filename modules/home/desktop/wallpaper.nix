@@ -2,12 +2,19 @@
 let
   walls = import ../../wallpapers.nix pkgs;
   c = config.lib.stylix.colors;
-  rgb = name: "${c."${name}-rgb-r"}, ${c."${name}-rgb-g"}, ${c."${name}-rgb-b"}";
+  isSystemOwner = config.home.username == walls.owner;
+  # Each account keeps its own active wallpaper symlink. The system owner
+  # (migueltaibo) writes straight to the shared system link so the SDDM greeter
+  # and the fallback for other accounts stay in sync; other accounts keep
+  # theirs under $XDG_STATE_HOME.
+  userDir = "${config.xdg.stateHome}/wallpaper";
+  userCurrent = if isSystemOwner then walls.current else "${userDir}/current";
 
   # wallpaper next|prev|random|pick|restore|set FILE
-  # Draws with swww (a circle growing from the cursor), recolours the terminal
-  # and the picker from the wallpaper with matugen, and records the choice in
-  # ${walls.current}, which hyprlock and the login screen also read.
+  # Draws with swww (a circle growing from the cursor), recolours the terminal,
+  # bar, popups and picker from the wallpaper with matugen, and records the
+  # choice in ${userCurrent}, which hyprlock reads (and SDDM too, for
+  # ${walls.owner}).
   wallpaper = pkgs.writeShellApplication {
     name = "wallpaper";
     runtimeInputs = with pkgs; [ swww coreutils procps hyprland quickshell matugen jq ];
@@ -15,13 +22,24 @@ let
       dir=${walls.collection}
       thumbs=${walls.thumbnails}
       manifest=${walls.manifest}
-      current=${walls.current}
+      current=${lib.escapeShellArg userCurrent}
+      system_current=${lib.escapeShellArg walls.current}
+      default_wall=${lib.escapeShellArg (toString walls.default)}
 
       list() { jq -r --arg dir "$dir" '.items[] | "\($dir)/\(.file)"' "$manifest"; }
 
-      # Compared by resolved path: the link may point into the collection or
-      # straight at the image (the initial default does).
-      active() { readlink -f "$current" 2>/dev/null || true; }
+      # Compared by resolved path: the link may point into the collection, to
+      # the system link (initial default for non-owner accounts), or straight
+      # at the image. Falls back to the system wallpaper (controlled by
+      # ${walls.owner}) and finally to the built-in default.
+      active() {
+        local f
+        f=$(readlink -f "$current" 2>/dev/null || true)
+        if [ -e "$f" ]; then printf '%s\n' "$f"; return; fi
+        f=$(readlink -f "$system_current" 2>/dev/null || true)
+        if [ -e "$f" ]; then printf '%s\n' "$f"; return; fi
+        printf '%s\n' "$default_wall"
+      }
 
       show() {
         # Grow the new wallpaper out from wherever the cursor is.
@@ -31,16 +49,18 @@ let
           --transition-duration 1.2 --transition-fps 144
       }
 
-      # Writes the accent colours for kitty, rofi (the cheatsheet) and the bar, then makes every
-      # open kitty and waybar reload so they change right away.
+      # Writes the accent colours for kitty, rofi (the cheatsheet), eww, cider
+      # and the bar, then makes every open kitty and waybar of this user reload
+      # so they change right away.
       recolour() {
         matugen image "$1" --quiet
-        pkill -USR1 -x .kitty-wrapped || true
-        pkill -USR2 -x .waybar-wrapped || true
+        pkill -u "$(id -u)" -USR1 -x .kitty-wrapped || true
+        pkill -u "$(id -u)" -USR2 -x .waybar-wrapped || true
       }
 
       set_wallpaper() {
         show "$1"
+        mkdir -p "$(dirname "$current")"
         ln -sfn "$1" "$current"
         recolour "$1"
       }
@@ -97,11 +117,18 @@ let
         random) set_wallpaper "$(others | shuf -n 1)" ;;
         pick) pick ;;
         restore)
-          # Wait for the daemon, then put back the last choice without
+          # Wait for the daemon, then put back this user's last choice without
           # animation and regenerate its colours (templates may have changed).
           until swww query >/dev/null 2>&1; do sleep 0.1; done
           f=$(active)
-          if [ ! -e "$f" ]; then f=${walls.default}; fi
+          if [ ! -e "$current" ]; then
+            mkdir -p "$(dirname "$current")"
+            if [ "$current" != "$system_current" ] && [ -e "$system_current" ]; then
+              ln -sfn "$system_current" "$current"
+            else
+              ln -sfn "$f" "$current"
+            fi
+          fi
           swww img "$f" --transition-type none
           recolour "$f"
           ;;
@@ -112,6 +139,18 @@ let
   };
 in {
   home.packages = [ wallpaper ];
+
+  # Before a non-owner account picks its own wallpaper, link to the system
+  # wallpaper (controlled by walls.owner) so hyprlock always has an image and
+  # follows the system default until the user chooses one.
+  home.activation.wallpaperDefault = lib.mkIf (!isSystemOwner) (
+    lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+      if [ ! -e ${lib.escapeShellArg userCurrent} ]; then
+        run mkdir -p ${lib.escapeShellArg userDir}
+        run ln -sfn ${lib.escapeShellArg walls.current} ${lib.escapeShellArg userCurrent}
+      fi
+    ''
+  );
 
   services.swww.enable = true;
 
@@ -212,8 +251,8 @@ in {
   };
 
   # swww replaces the hyprpaper Stylix would otherwise run, and the lock screen
-  # follows whatever wallpaper is current instead of Stylix's fixed image.
+  # follows this user's wallpaper instead of Stylix's fixed image.
   stylix.targets.hyprland.hyprpaper.enable = false;
   stylix.targets.hyprlock.useWallpaper = false;
-  programs.hyprlock.settings.background.path = walls.current;
+  programs.hyprlock.settings.background.path = userCurrent;
 }
