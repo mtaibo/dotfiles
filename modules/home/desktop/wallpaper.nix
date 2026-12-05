@@ -10,13 +10,14 @@ let
   # ${walls.current}, which hyprlock and the login screen also read.
   wallpaper = pkgs.writeShellApplication {
     name = "wallpaper";
-    runtimeInputs = with pkgs; [ swww coreutils findutils procps hyprland quickshell matugen ];
+    runtimeInputs = with pkgs; [ swww coreutils procps hyprland quickshell matugen jq ];
     text = ''
       dir=${walls.collection}
       thumbs=${walls.thumbnails}
+      manifest=${walls.manifest}
       current=${walls.current}
 
-      list() { find -L "$dir" -maxdepth 1 -type f | sort; }
+      list() { jq -r --arg dir "$dir" '.items[] | "\($dir)/\(.file)"' "$manifest"; }
 
       # Compared by resolved path: the link may point into the collection or
       # straight at the image (the initial default does).
@@ -62,14 +63,31 @@ let
       }
 
       pick() {
-        # The carousel opens on the wallpaper in use and runs `wallpaper set`
-        # on the one chosen; -n keeps a second SUPER+Shift+W from opening another.
+        # The carousel opens on the wallpaper in use (and its category) and runs
+        # `wallpaper set` on the one chosen; -n keeps a second SUPER+Shift+W from
+        # opening another.
         now=$(active)
         name=""
         while read -r f; do
           if [ "$(readlink -f "$f")" = "$now" ]; then name=$(basename "$f"); fi
         done < <(list)
-        WALLPAPER_DIR="$dir" WALLPAPER_THUMBS="$thumbs" WALLPAPER_CURRENT="$name" \
+        lang="es"
+        if [ -r "''${XDG_RUNTIME_DIR:-}/system-language" ]; then
+          lang=$(cat "$XDG_RUNTIME_DIR/system-language")
+        fi
+        accent="#${c.base0D}"
+        if [ -r "${config.xdg.configHome}/cider/accent" ]; then
+          a=$(tr -d '[:space:]' < "${config.xdg.configHome}/cider/accent")
+          if [ -n "$a" ]; then accent="$a"; fi
+        fi
+        WALLPAPER_DIR="$dir" \
+        WALLPAPER_THUMBS="$thumbs" \
+        WALLPAPER_CURRENT="$name" \
+        WALLPAPER_MANIFEST_JSON="$(cat "$manifest")" \
+        WALLPAPER_LANG="$lang" \
+        WALLPAPER_ACCENT="$accent" \
+        WALLPAPER_SURFACE="#${c.base00}" \
+        WALLPAPER_FONT="${config.stylix.fonts.sansSerif.name}" \
           quickshell -n -p ${../../../assets/quickshell/wallpaper-picker}
       }
 
