@@ -18,7 +18,7 @@ let
     QtObject {
         readonly property var s: ${builtins.toJSON (design // {
           background = design.background // { color = c.base00; };
-          # Same wallpaper as the desktop and the lock screen, Stylix's as fallback.
+          # General/system wallpaper controlled by migueltaibo; Stylix's as fallback.
           wallpaper = (import ../../wallpapers.nix pkgs).current;
           fallbackWallpaper = "${config.stylix.image}";
           inherit users;

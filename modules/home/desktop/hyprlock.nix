@@ -45,8 +45,9 @@ let
 in {
   home.packages = [ lockScreen ];
 
-  # Wallpaper comes from Stylix; layout and colours from modules/lockscreen.nix:
-  # date + big clock on top, name and a glass pill input below.
+  # Wallpaper comes from wallpaper.nix (per user); layout and colours from
+  # modules/lockscreen.nix: date + big clock on top, name and a glass pill
+  # input below.
   programs.hyprlock = {
     enable = true;
     settings = {

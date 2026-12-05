@@ -79,8 +79,13 @@ let
 in {
   default = (builtins.head entries).path;
 
-  # Symlink to the wallpaper in use. It lives outside $HOME (which is 0700) so
-  # the SDDM greeter, running as its own user, can read it too.
+  # Account that controls the system/general wallpaper (used by the SDDM login
+  # screen and as the default for accounts that haven't picked their own yet).
+  owner = "migueltaibo";
+
+  # Symlink to the system/general wallpaper. It lives outside $HOME (which is
+  # 0700) so the SDDM greeter (running as its own user) and other accounts can
+  # read it. Non-owner accounts store their own choice under $XDG_STATE_HOME.
   current = "/var/lib/wallpaper/current";
 
   collection = pkgs.linkFarm "wallpapers"

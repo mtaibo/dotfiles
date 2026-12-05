@@ -45,12 +45,13 @@ in {
     };
   };
 
-  # Where SUPER+W records the wallpaper in use (see modules/wallpapers.nix):
-  # writable by every user (group `users`) so anyone can switch it, readable
-  # by the login screen's user. `L` only creates the link when missing, so a
-  # choice survives rebuilds.
+  # System/general wallpaper (see modules/wallpapers.nix): only `walls.owner`
+  # can change it (0755), while SDDM and every other account can read it as the
+  # login screen and initial default. Other accounts keep their own link under
+  # $XDG_STATE_HOME. `L` only creates the link when missing, so the choice
+  # survives rebuilds.
   systemd.tmpfiles.rules = [
-    "d /var/lib/wallpaper 0775 migueltaibo users -"
+    "d /var/lib/wallpaper 0755 ${walls.owner} users -"
     "L ${walls.current} - - - - ${walls.default}"
   ];
 
