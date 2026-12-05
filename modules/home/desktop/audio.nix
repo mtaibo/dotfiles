@@ -108,20 +108,40 @@ in {
 
   xdg.configFile."eww/eww.scss".text = lib.mkAfter ''
 
-    // The volume popup: the Bluetooth popup's glass, with a slider and the
-    // outputs and inputs to pick from.
+    // The volume popup: unified frosted-glass card with a capsule slider and
+    // pill device selectors.
     .audio {
-      background-color: rgba(${c."base00-rgb-r"}, ${c."base00-rgb-g"}, ${c."base00-rgb-b"}, 0.75);
-      border: 1px solid rgba(255, 255, 255, 0.08);
-      border-radius: ${toString radius}px;
-      padding: 14px 16px;
-      color: $text;
+      background-image: linear-gradient(
+        180deg,
+        rgba(56, 56, 62, 0.62) 0%,
+        rgba(${c."base00-rgb-r"}, ${c."base00-rgb-g"}, ${c."base00-rgb-b"}, 0.54) 100%
+      );
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      border-top-color: rgba(255, 255, 255, 0.26);
+      border-radius: 22px;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
+      padding: 16px 18px;
+      color: rgba(242, 242, 247, 0.94);
+    }
+
+    .audio-volume {
+      background-color: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.10);
+      border-radius: 999px;
+      padding: 6px 14px 6px 8px;
     }
 
     .audio-mute {
-      font-size: 22px;
-      min-width: 28px;
+      font-size: 18px;
+      min-width: 32px;
+      min-height: 32px;
+      border-radius: 999px;
       color: $accent;
+      transition: background-color 130ms ease;
+    }
+
+    .audio-mute:hover {
+      background-color: rgba(255, 255, 255, 0.12);
     }
 
     .audio-volume.muted .audio-mute {
@@ -130,54 +150,61 @@ in {
 
     .audio-slider trough {
       min-height: 6px;
-      border-radius: 3px;
-      background-color: rgba(255, 255, 255, 0.12);
+      border-radius: 999px;
+      background-color: rgba(255, 255, 255, 0.16);
     }
 
     .audio-slider highlight {
-      border-radius: 3px;
+      border-radius: 999px;
       background-color: $accent;
     }
 
     .audio-slider slider {
-      min-width: 14px;
-      min-height: 14px;
-      margin: -4px;
-      border-radius: 7px;
-      background-color: ${c.withHashtag.base07};
+      min-width: 16px;
+      min-height: 16px;
+      margin: -5px;
+      border-radius: 999px;
+      background-color: #ffffff;
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.40);
     }
 
     .audio-percent {
-      font-size: 12px;
+      font-size: 13px;
+      font-weight: 600;
       min-width: 40px;
-      color: $muted;
+      color: rgba(235, 235, 242, 0.85);
     }
 
     .audio-section {
-      font-size: 11px;
-      color: $muted;
-      padding: 6px 4px 0;
+      font-size: 12px;
+      font-weight: 600;
+      color: rgba(190, 190, 200, 0.72);
+      padding: 6px 6px 0;
     }
 
     .audio-device {
-      padding: 7px 10px;
-      border-radius: ${toString (radius - 6)}px;
+      padding: 8px 14px;
+      border-radius: 999px;
       font-size: 13px;
-      color: ${c.withHashtag.base07};
+      font-weight: 500;
+      color: rgba(242, 242, 247, 0.92);
+      transition: background-color 130ms ease, color 130ms ease;
     }
 
     .audio-device:hover {
-      background-color: rgba(255, 255, 255, 0.06);
+      background-color: rgba(255, 255, 255, 0.10);
     }
 
     .audio-device.active {
-      color: $accent;
-      background-color: rgba(255, 255, 255, 0.08);
+      color: #161618;
+      font-weight: 600;
+      background-color: $accent;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35);
     }
   '';
 
   wayland.windowManager.hyprland.settings.layerrule = [
     "blur, eww-audio"
-    "ignorezero, eww-audio"
+    "ignorealpha 0.2, eww-audio"
   ];
 }

@@ -139,59 +139,67 @@ in lib.mkIf hasRgb {
 
   xdg.configFile."eww/eww.scss".text = lib.mkAfter ''
 
-    // The LED popup: the other popups' glass, with colour swatches and one
-    // row per device.
+    // The LED popup: unified frosted-glass card with pill controls and swatches.
     .leds {
-      background-color: rgba(${c."base00-rgb-r"}, ${c."base00-rgb-g"}, ${c."base00-rgb-b"}, 0.75);
-      border: 1px solid rgba(255, 255, 255, 0.08);
-      border-radius: ${toString radius}px;
-      padding: 14px 16px;
-      color: $text;
+      background-image: linear-gradient(
+        180deg,
+        rgba(56, 56, 62, 0.62) 0%,
+        rgba(${c."base00-rgb-r"}, ${c."base00-rgb-g"}, ${c."base00-rgb-b"}, 0.54) 100%
+      );
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      border-top-color: rgba(255, 255, 255, 0.26);
+      border-radius: 22px;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
+      padding: 16px 18px;
+      color: rgba(242, 242, 247, 0.94);
     }
 
     .leds-title {
-      font-size: 15px;
-      color: ${c.withHashtag.base07};
+      font-size: 16px;
+      font-weight: 600;
+      color: #f2f2f7;
     }
 
     .led-preview {
-      min-width: 14px;
-      min-height: 14px;
-      border-radius: 7px;
-      border: 2px solid rgba(255, 255, 255, 0.25);
+      min-width: 16px;
+      min-height: 16px;
+      border-radius: 999px;
+      border: 2px solid rgba(255, 255, 255, 0.28);
     }
 
     .leds-section {
-      font-size: 11px;
-      color: $muted;
+      font-size: 12px;
+      font-weight: 600;
+      color: rgba(190, 190, 200, 0.72);
       padding: 6px 4px 0;
     }
 
     .led-swatch {
       min-width: 24px;
       min-height: 24px;
-      border-radius: 12px;
-      border: 2px solid rgba(255, 255, 255, 0.12);
-      font-size: 14px;
+      border-radius: 999px;
+      border: 2px solid rgba(255, 255, 255, 0.16);
+      font-size: 13px;
+      transition: border-color 120ms ease;
     }
 
     .led-swatch:hover {
-      border-color: rgba(255, 255, 255, 0.5);
+      border-color: rgba(255, 255, 255, 0.65);
     }
 
     .led-swatch.active {
-      border-color: ${c.withHashtag.base07};
+      border-color: #ffffff;
       box-shadow: 0 0 0 2px $accent;
     }
 
     .led-accent {
       background-color: $accent;
-      color: ${c.withHashtag.base00};
+      color: #161618;
     }
 
     .led-hue trough {
       min-height: 10px;
-      border-radius: 5px;
+      border-radius: 999px;
       background-image: linear-gradient(to right,
         #ff0000, #ffff00, #00ff00, #00ffff, #0000ff, #ff00ff, #ff0000);
     }
@@ -201,29 +209,32 @@ in lib.mkIf hasRgb {
     }
 
     .led-hue slider {
-      min-width: 16px;
-      min-height: 16px;
+      min-width: 18px;
+      min-height: 18px;
       margin: -4px;
-      border-radius: 8px;
-      background-color: ${c.withHashtag.base07};
-      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
+      border-radius: 999px;
+      background-color: #ffffff;
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
     }
 
     .led-device {
-      border-radius: ${toString (radius - 6)}px;
+      border-radius: 14px;
+      transition: background-color 140ms ease;
     }
 
     .led-device.open {
-      background-color: rgba(255, 255, 255, 0.06);
+      background-color: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.10);
     }
 
     .led-device-main {
-      padding: 7px 10px;
-      border-radius: ${toString (radius - 6)}px;
+      padding: 8px 12px;
+      border-radius: 14px;
+      transition: background-color 130ms ease;
     }
 
     .led-device-main:hover {
-      background-color: rgba(255, 255, 255, 0.06);
+      background-color: rgba(255, 255, 255, 0.10);
     }
 
     .led-icon {
@@ -233,71 +244,83 @@ in lib.mkIf hasRgb {
     }
 
     .led-name {
-      font-size: 13px;
-      color: ${c.withHashtag.base07};
+      font-size: 14px;
+      font-weight: 500;
+      color: #f2f2f7;
     }
 
     .led-sub {
-      font-size: 11px;
-      color: $muted;
+      font-size: 12px;
+      color: rgba(190, 190, 200, 0.72);
     }
 
     .led-dot {
       min-width: 14px;
       min-height: 14px;
-      border-radius: 7px;
-      border: 2px solid rgba(255, 255, 255, 0.25);
+      border-radius: 999px;
+      border: 2px solid rgba(255, 255, 255, 0.28);
     }
 
     .led-toggle {
       font-size: 16px;
-      min-width: 32px;
-      min-height: 32px;
-      border-radius: 16px;
-      color: $muted;
-      background-color: rgba(255, 255, 255, 0.06);
+      min-width: 34px;
+      min-height: 34px;
+      border-radius: 999px;
+      color: rgba(190, 190, 200, 0.78);
+      background-color: rgba(255, 255, 255, 0.08);
+      transition: background-color 130ms ease, color 130ms ease;
+    }
+
+    .led-toggle:hover {
+      background-color: rgba(255, 255, 255, 0.16);
+      color: #ffffff;
     }
 
     .led-toggle.on {
-      color: ${c.withHashtag.base00};
+      color: #161618;
       background-color: $accent;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35);
     }
 
     .led-toggle.big {
-      min-width: 36px;
-      min-height: 36px;
-      border-radius: 18px;
+      min-width: 38px;
+      min-height: 38px;
       font-size: 18px;
     }
 
     .led-device-edit {
-      padding: 4px 10px 12px;
+      padding: 6px 12px 12px;
     }
 
     .led-follow {
       font-size: 12px;
-      padding: 5px 10px;
-      border-radius: 8px;
-      color: $muted;
-      background-color: rgba(255, 255, 255, 0.06);
+      font-weight: 500;
+      padding: 6px 14px;
+      border-radius: 999px;
+      color: rgba(235, 235, 242, 0.85);
+      background-color: rgba(255, 255, 255, 0.08);
+      transition: background-color 130ms ease, color 130ms ease;
     }
 
     .led-follow:hover {
-      color: ${c.withHashtag.base07};
+      background-color: rgba(255, 255, 255, 0.14);
+      color: #ffffff;
     }
 
     .led-follow.active {
-      color: $accent;
+      background-color: $accent;
+      color: #161618;
+      font-weight: 600;
     }
 
     .leds.all-off .led-icon,
     .leds.all-off .led-name {
-      color: $muted;
+      color: rgba(178, 178, 188, 0.58);
     }
   '';
 
   wayland.windowManager.hyprland.settings.layerrule = [
     "blur, eww-leds"
-    "ignorezero, eww-leds"
+    "ignorealpha 0.2, eww-leds"
   ];
 }
