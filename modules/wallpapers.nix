@@ -72,9 +72,19 @@ let
     # Hollow Knight
     { file = "hollow-knight-cliffs.jpg"; title = "Howling Cliffs"; group = "hollow-knight"; path = ../assets/wallpapers/hollow-knight-cliffs.jpg; }
     { file = "hollow-knight-city.jpg"; title = "City of Tears"; group = "hollow-knight"; path = ../assets/wallpapers/hollow-knight-city.jpg; }
-    { file = "hollow-knight-nail.jpg"; title = "The Knight"; group = "hollow-knight"; path = ../assets/wallpapers/hollow-knight-nail.jpg; }
-    { file = "hollow-knight-pharloom.jpg"; title = "Pharloom"; group = "hollow-knight"; path = ../assets/wallpapers/hollow-knight-pharloom.jpg; }
+    { file = "hollow-knight-blue-lake.jpg"; title = "Blue Lake"; group = "hollow-knight"; path = ../assets/wallpapers/hollow-knight-blue-lake.jpg; }
+    { file = "hollow-knight-tram.jpg"; title = "The Tram"; group = "hollow-knight"; path = ../assets/wallpapers/hollow-knight-tram.jpg; }
+    { file = "hollow-knight-greenpath.jpg"; title = "Greenpath"; group = "hollow-knight"; path = ../assets/wallpapers/hollow-knight-greenpath.jpg; }
     { file = "hollow-knight-garden.jpg"; title = "Night Garden"; group = "hollow-knight"; path = ../assets/wallpapers/hollow-knight-garden.jpg; }
+    { file = "hollow-knight-nail.jpg"; title = "The Knight"; group = "hollow-knight"; path = ../assets/wallpapers/hollow-knight-nail.jpg; }
+    { file = "hollow-knight-hornet.jpg"; title = "Hornet"; group = "hollow-knight"; path = ../assets/wallpapers/hollow-knight-hornet.jpg; }
+    { file = "hollow-knight-black-egg.jpg"; title = "Black Egg Temple"; group = "hollow-knight"; path = ../assets/wallpapers/hollow-knight-black-egg.jpg; }
+    { file = "hollow-knight-cracked-vessel.jpg"; title = "Cracked Vessel"; group = "hollow-knight"; path = ../assets/wallpapers/hollow-knight-cracked-vessel.jpg; }
+    { file = "hollow-knight-kingdoms-edge.jpg"; title = "Kingdom's Edge"; group = "hollow-knight"; path = ../assets/wallpapers/hollow-knight-kingdoms-edge.jpg; }
+    { file = "hollow-knight-cast-off-shell.jpg"; title = "Cast-Off Shell"; group = "hollow-knight"; path = ../assets/wallpapers/hollow-knight-cast-off-shell.jpg; }
+    { file = "hollow-knight-citadel.jpg"; title = "Citadel Arch"; group = "hollow-knight"; path = ../assets/wallpapers/hollow-knight-citadel.jpg; }
+    { file = "hollow-knight-bell-beast.jpg"; title = "Bell Beast"; group = "hollow-knight"; path = ../assets/wallpapers/hollow-knight-bell-beast.jpg; }
+    { file = "hollow-knight-pharloom.jpg"; title = "Pharloom"; group = "hollow-knight"; path = ../assets/wallpapers/hollow-knight-pharloom.jpg; }
   ];
 in {
   default = (builtins.head entries).path;

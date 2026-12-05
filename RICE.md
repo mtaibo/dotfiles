@@ -213,7 +213,7 @@ Every binding is a `bindd`, a bind with a description (in Spanish, without comma
 A full-screen [Quickshell](https://quickshell.org) carousel ([`assets/quickshell/wallpaper-picker/shell.qml`](assets/quickshell/wallpaper-picker/shell.qml)): one row of rounded previews floating over a light scrim, with a floating glass category bar above it (`Nature`, `Places`, `Space`, `Abstract`, `Hollow Knight`, `All`, translated with `system-language`) and the wallpaper's title below. It opens directly in the active wallpaper's category, centred on the one in use, so themed sets stay out of the way until selected.
 
 ```
-         ( Nature 12 · Places 8 · Space 6 · Abstract 6 · Hollow Knight 5 · All 37 )
+         ( Nature 12 · Places 8 · Space 6 · Abstract 6 · Hollow Knight 15 · All 47 )
 
                      ▫ ▫ ▪ ▪ ▮ ▮ █ █ █ ▮ ▮ ▪ ▪ ▫ ▫
                                    ▲
@@ -235,7 +235,7 @@ Every time the wallpaper changes, [matugen](https://github.com/InioX/matugen) re
 - **Why matugen and not wallust** (which Hyprlust uses): wallust takes colours straight from the picture, and on dark wallpapers several of them came out dark grey, unreadable on a dark terminal. Material You tones have a guaranteed lightness for dark themes, so every wallpaper gives a readable accent.
 - kitty loads the result with `globinclude matugen-colors.conf` after Stylix's colours; `eza` no longer uses `--color-scale=size`, whose fixed RGB greens ignored the palette.
 
-### The collection (37 wallpapers, 5 categories)
+### The collection (47 wallpapers, 5 categories)
 
 Declared in [`modules/wallpapers.nix`](modules/wallpapers.nix) as an ordered list of `{ file, title, group, path }` entries that builds three Nix derivations: `collection` (a `linkFarm`), `thumbnails` (640 px tall JPEGs generated once at build time for 1440p sharpness) and `manifest` (`wallpapers.json`, consumed by both `wallpaper next` via `jq` and the Quickshell picker). Every image is ≥ 2560×1440 (most 3K–5K):
 
@@ -291,15 +291,25 @@ Declared in [`modules/wallpapers.nix`](modules/wallpapers.nix) as an ordered lis
 | `curvy.png` | Curvy | GNOME (JXL → PNG) | Minimal dark-grey organic curves |
 | `nineish-dark-gray.png` | NixOS Dark | NixOS artwork | The NixOS snowflake on calm dark grey |
 
-#### Hollow Knight (5)
+#### Hollow Knight (15)
 
 | File | Title | Source | Description |
 |---|---|---|---|
 | `hollow-knight-cliffs.jpg` | Howling Cliffs | [`assets/wallpapers/`](assets/wallpapers/) (4K) | The Knight standing on windswept blue cliffs |
 | `hollow-knight-city.jpg` | City of Tears | [`assets/wallpapers/`](assets/wallpapers/) (4K) | The Knight looking out over the rain-soaked blue city |
-| `hollow-knight-nail.jpg` | The Knight | [`assets/wallpapers/`](assets/wallpapers/) (4K) | Minimalist black-and-white portrait of the Knight with its nail |
-| `hollow-knight-pharloom.jpg` | Pharloom | [`assets/wallpapers/`](assets/wallpapers/) (1440p) | Silksong: Hornet overlooking a temple and cable car in warm painted tones |
+| `hollow-knight-blue-lake.jpg` | Blue Lake | [`assets/wallpapers/`](assets/wallpapers/) (1440p) | Quirrel and the Knight resting quietly beside the glowing Blue Lake |
+| `hollow-knight-tram.jpg` | The Tram | [`assets/wallpapers/`](assets/wallpapers/) (4K) | The Knight and Grimmchild on the gothic Tram bench under warm lanterns |
+| `hollow-knight-greenpath.jpg` | Greenpath | [`assets/wallpapers/`](assets/wallpapers/) (4K) | The Knight standing in emerald mist and falling rain |
 | `hollow-knight-garden.jpg` | Night Garden | [`assets/wallpapers/`](assets/wallpapers/) (3K) | Painted night garden lit by glowing lanterns and a towering knight |
+| `hollow-knight-nail.jpg` | The Knight | [`assets/wallpapers/`](assets/wallpapers/) (4K) | Minimalist black-and-white portrait of the Knight with its nail |
+| `hollow-knight-hornet.jpg` | Hornet | [`assets/wallpapers/`](assets/wallpapers/) (4K) | Dark studio portrait of Hornet with her crimson cloak and steel needle |
+| `hollow-knight-black-egg.jpg` | Black Egg Temple | [`assets/wallpapers/`](assets/wallpapers/) (4K) | The Knight confronting the chained Hollow Knight amid ember infection |
+| `hollow-knight-cracked-vessel.jpg` | Cracked Vessel | [`assets/wallpapers/`](assets/wallpapers/) (4K) | Dramatic close-up of the cracked Knight and engraved nail in amber infection |
+| `hollow-knight-kingdoms-edge.jpg` | Kingdom's Edge | [`assets/wallpapers/`](assets/wallpapers/) (4K) | Painted duel between Hornet and the Knight in falling white ash |
+| `hollow-knight-cast-off-shell.jpg` | Cast-Off Shell | [`assets/wallpapers/`](assets/wallpapers/) (1440p) | Hornet beneath floating blue lanterns inside the vast Wyrm ribcage |
+| `hollow-knight-citadel.jpg` | Citadel Arch | [`assets/wallpapers/`](assets/wallpapers/) (4K) | High-contrast ink silhouette of Hornet before a golden arch and teal splashes |
+| `hollow-knight-bell-beast.jpg` | Bell Beast | [`assets/wallpapers/`](assets/wallpapers/) (4K) | Silksong: painted clash between Hornet and the Bell Beast among dark bells |
+| `hollow-knight-pharloom.jpg` | Pharloom | [`assets/wallpapers/`](assets/wallpapers/) (1440p) | Silksong: Hornet overlooking a temple and cable car in warm painted tones |
 
 **Per-user wallpapers, with one system default.** The system/general wallpaper lives at `/var/lib/wallpaper/current` (mode `0755`, owned by `migueltaibo`), outside `$HOME` (which is `0700`) so the `sddm` greeter and other accounts can read it. `migueltaibo` writes straight to `/var/lib/wallpaper/current`, so his choice drives his session, his hyprlock lock screen, the SDDM login screen and the initial fallback for other accounts. Every other account (`pablotaibo`) keeps its own symlink at `~/.local/state/wallpaper/current` (seeded to `/var/lib/wallpaper/current` until that user picks one) and its own matugen palette in `~/.config/`, so switching wallpapers never overwrites another account's desktop, bar, lock screen or the login screen. `systemd.tmpfiles` creates `/var/lib/wallpaper` and the first link to the default; the `L` rule never overwrites an existing link, so choices survive rebuilds. If the link ever breaks, the login screen falls back to Stylix's image.
 
@@ -334,7 +344,7 @@ Adapted from [binnewbs' Hyprland rice](https://github.com/binnewbs/arch-hyprland
   - **Media (`eww.nix`):** album artwork (`14 px` radius with subtle glass border), title/artist, circular transport buttons (play/pause filled in `$accent`), pill progress bar and times. Polls `media-info` (Cider's local API on port 10767 for accurate progress/art, MPRIS + `xesam:url` for everything else).
   - **LEDs (`leds.nix`):** live colour indicator + circular master power toggle, colour swatches + wallpaper-accent swatch + rainbow hue pill slider, and collapsible rounded device cards with individual power toggles and a *"Same as general"* pill button.
   - **Bluetooth (`bluetooth.nix`):** circular tinted Bluetooth badge, macOS-style pill power switch, live 120 s device scan while open, and rounded device rows (connected devices subtly framed with `$accent` state and battery).
-  - **Audio (`audio.nix`):** volume slider encapsulated inside an inner glass pill with circular mute toggle, plus Output and Input device lists as full pills where the active device lights up in `$accent` with `#161618` semibold text (read from `pw-dump` and switched with `wpctl`).
+  - **Audio (`audio.nix`):** master volume slider encapsulated inside an inner glass pill with circular mute toggle, per-application PipeWire stream mixers (hidden when nothing is playing; each app card shows its icon, cleaned name, optional media title, mute button and individual volume slider so you can turn down a game without affecting Cider/music), plus Output and Input device lists as full pills where the active device lights up in `$accent` with `#161618` semibold text (read from `pw-dump` and controlled with `wpctl`).
   - **GTK menus (`waybar.nix`):** Steam's tray menu and Minecraft's menu use a matching `18 px` dark-glass menu with hairline separators and `999 px` pill items that light up in `@accent` with `#161618` text on hover.
 - **Icons & PUA safety.** Nerd Font glyphs in the Private Use Area are constructed with `builtins.fromJSON` / `jq` `\u` escapes so editors never strip them, and the Minecraft icon is an inline vector SVG (`minecraft-grass.svg`) painted via GTK CSS `background-image`.
 - **Isolated from GTK & live reload.** The stylesheet starts with `* { all: unset; }`, `SUPER + N` sends `SIGUSR1` to hide/show the bar, `wallpaper` sends `SIGUSR2` to reload matugen accents, and Stylix's Waybar target stays off. Waybar and eww both run as systemd user services.
