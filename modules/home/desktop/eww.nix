@@ -28,13 +28,14 @@ let
     runtimeInputs = with pkgs; [ playerctl jq curl coreutils ];
     text = ''
       if ! status=$(playerctl status 2>/dev/null); then
-        echo '{"status":"None","title":"","artist":"","art":"","pos":"0:00","len":"0:00","percent":0}'
+        echo '{"status":"None","title":"","artist":"","art":"","pos":"0:00","len":"0:00","percent":0,"url":""}'
         exit 0
       fi
 
       # Fields are split on the unit separator: unlike tabs, empty ones
       # don't collapse and shift the rest.
       sep=$'\x1f'
+      url=""
       if [ "$(playerctl metadata --format '{{ playerName }}' 2>/dev/null)" = chromium ] \
         && [ -s ${ciderToken} ] \
         && now=$(curl -sf -m 1 -H "apptoken: $(cat ${ciderToken})" \
@@ -45,8 +46,8 @@ let
           ] | map(tostring) | join($sep)' <<< "$now"); then
         IFS=$sep read -r title artist art len pos <<< "$fields"
       else
-        IFS=$sep read -r title artist art len pos < <(playerctl metadata --format \
-          "{{ title }}$sep{{ artist }}$sep{{ mpris:artUrl }}$sep{{ mpris:length }}$sep{{ position }}" \
+        IFS=$sep read -r title artist art len pos url < <(playerctl metadata --format \
+          "{{ title }}$sep{{ artist }}$sep{{ mpris:artUrl }}$sep{{ mpris:length }}$sep{{ position }}$sep{{ xesam:url }}" \
           2>/dev/null) || true
         len=$(( ''${len:-0} / 1000000 )); pos=$(( ''${pos:-0} / 1000000 ))
       fi
@@ -67,8 +68,9 @@ let
       mmss() { printf '%d:%02d' $(( $1 / 60 )) $(( $1 % 60 )); }
       jq -cn --arg status "$status" --arg title "''${title:-}" --arg artist "''${artist:-}" \
         --arg art "$art" --arg pos "$(mmss "''${pos:-0}")" --arg len "$(mmss "''${len:-0}")" \
+        --arg url "''${url:-}" \
         --argjson percent "$(( ''${len:-0} > 0 ? ''${pos:-0} * 100 / len : 0 ))" \
-        '{$status, $title, $artist, $art, $pos, $len, $percent}'
+        '{$status, $title, $artist, $art, $pos, $len, $percent, $url}'
     '';
   };
 
@@ -156,8 +158,8 @@ in {
 
     * {
       all: unset;
-      font-family: "JetBrainsMono Nerd Font Propo";
-      font-weight: bold;
+      font-family: "${config.stylix.fonts.sansSerif.name}", "JetBrainsMono Nerd Font Propo";
+      font-weight: 500;
     }
 
     // Both windows are clear; only the popup's box is painted.
@@ -165,73 +167,96 @@ in {
       background-color: transparent;
     }
 
-    // Glass like the bar: Stylix's background, blurred by Hyprland.
+    // Shared frosted-glass card matching the Waybar pills and wallpaper picker.
     .media {
-      background-color: rgba(${rgb "base00"}, 0.75);
-      border: 1px solid rgba(255, 255, 255, 0.08);
-      border-radius: ${toString radius}px;
-      padding: 16px 18px 12px 16px;
-      color: $text;
+      background-image: linear-gradient(
+        180deg,
+        rgba(56, 56, 62, 0.62) 0%,
+        rgba(${rgb "base00"}, 0.54) 100%
+      );
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      border-top-color: rgba(255, 255, 255, 0.26);
+      border-radius: 22px;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
+      padding: 16px 18px 14px 16px;
+      color: rgba(242, 242, 247, 0.94);
     }
 
     .art {
-      border-radius: ${toString (radius - 6)}px;
+      border-radius: 14px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
       background-size: cover;
       background-position: center;
     }
 
     .art.empty {
-      background-color: rgba(255, 255, 255, 0.06);
+      background-color: rgba(255, 255, 255, 0.08);
     }
 
     .art-icon {
-      font-size: 32px;
-      color: $muted;
+      font-size: 30px;
+      color: rgba(178, 178, 188, 0.72);
     }
 
     .title {
       font-size: 15px;
-      color: ${c.withHashtag.base07};
+      font-weight: 600;
+      color: #f2f2f7;
     }
 
     .artist {
       font-size: 13px;
-      color: $muted;
+      color: rgba(190, 190, 200, 0.78);
     }
 
     .controls {
-      margin-top: 6px;
+      margin-top: 8px;
     }
 
     .controls button {
-      font-size: 18px;
-      color: ${c.withHashtag.base05};
+      font-size: 16px;
+      min-width: 34px;
+      min-height: 34px;
+      border-radius: 999px;
+      color: rgba(242, 242, 247, 0.92);
+      background-color: rgba(255, 255, 255, 0.08);
+      transition: background-color 130ms ease, color 130ms ease;
     }
 
     .controls button:hover {
-      color: $accent;
+      background-color: rgba(255, 255, 255, 0.16);
+      color: #ffffff;
     }
 
     .controls .play {
-      font-size: 22px;
-      color: $accent;
+      font-size: 18px;
+      min-width: 38px;
+      min-height: 38px;
+      color: #161618;
+      background-color: $accent;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35);
+    }
+
+    .controls .play:hover {
+      background-color: $accent;
+      color: #161618;
     }
 
     .progress trough {
-      min-height: 4px;
-      border-radius: 2px;
-      background-color: rgba(255, 255, 255, 0.12);
+      min-height: 5px;
+      border-radius: 999px;
+      background-color: rgba(255, 255, 255, 0.14);
     }
 
     .progress progress {
-      min-height: 4px;
-      border-radius: 2px;
+      min-height: 5px;
+      border-radius: 999px;
       background-color: $accent;
     }
 
     .time {
       font-size: 11px;
-      color: $muted;
+      color: rgba(190, 190, 200, 0.75);
     }
   '';
 
@@ -260,6 +285,6 @@ in {
 
   wayland.windowManager.hyprland.settings.layerrule = [
     "blur, eww-media"
-    "ignorezero, eww-media"
+    "ignorealpha 0.2, eww-media"
   ];
 }

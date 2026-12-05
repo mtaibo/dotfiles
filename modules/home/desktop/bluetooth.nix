@@ -226,27 +226,37 @@ in {
 
   xdg.configFile."eww/eww.scss".text = lib.mkAfter ''
 
-    // The Bluetooth popup: the player's glass, with a list of devices.
+    // The Bluetooth popup: unified frosted-glass card with pill toggle & rows.
     .bluetooth {
-      background-color: rgba(${c."base00-rgb-r"}, ${c."base00-rgb-g"}, ${c."base00-rgb-b"}, 0.75);
-      border: 1px solid rgba(255, 255, 255, 0.08);
-      border-radius: ${toString radius}px;
-      padding: 14px 16px;
-      color: $text;
+      background-image: linear-gradient(
+        180deg,
+        rgba(56, 56, 62, 0.62) 0%,
+        rgba(${c."base00-rgb-r"}, ${c."base00-rgb-g"}, ${c."base00-rgb-b"}, 0.54) 100%
+      );
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      border-top-color: rgba(255, 255, 255, 0.26);
+      border-radius: 22px;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
+      padding: 16px 18px;
+      color: rgba(242, 242, 247, 0.94);
     }
 
     .bt-header-icon {
-      font-size: 26px;
+      font-size: 20px;
       color: $accent;
-      min-width: 36px;
+      min-width: 38px;
+      min-height: 38px;
+      border-radius: 999px;
+      background-color: rgba(255, 255, 255, 0.09);
     }
 
     .bt-switch {
-      min-width: 40px;
-      min-height: 22px;
-      padding: 2px;
-      border-radius: 13px;
-      background-color: rgba(255, 255, 255, 0.12);
+      min-width: 44px;
+      min-height: 24px;
+      padding: 3px;
+      border-radius: 999px;
+      background-color: rgba(255, 255, 255, 0.14);
+      transition: background-color 140ms ease;
     }
 
     .bt-switch.on {
@@ -256,23 +266,30 @@ in {
     .bt-switch .knob {
       min-width: 18px;
       min-height: 18px;
-      border-radius: 9px;
-      background-color: ${c.withHashtag.base07};
+      border-radius: 999px;
+      background-color: #ffffff;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
     }
 
     .bt-device {
-      padding: 8px 10px;
-      border-radius: ${toString (radius - 6)}px;
+      padding: 9px 12px;
+      border-radius: 14px;
+      transition: background-color 130ms ease;
     }
 
     .bt-device:hover {
-      background-color: rgba(255, 255, 255, 0.06);
+      background-color: rgba(255, 255, 255, 0.10);
+    }
+
+    .bt-device.connected {
+      background-color: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.12);
     }
 
     .bt-glyph {
-      font-size: 22px;
+      font-size: 20px;
       min-width: 28px;
-      color: $muted;
+      color: rgba(190, 190, 200, 0.72);
     }
 
     .bt-device.connected .bt-glyph,
@@ -286,14 +303,15 @@ in {
 
     .bt-name {
       font-size: 14px;
-      color: ${c.withHashtag.base07};
+      font-weight: 500;
+      color: #f2f2f7;
     }
 
     .bt-state,
     .bt-battery,
     .bt-empty {
-      font-size: 11px;
-      color: $muted;
+      font-size: 12px;
+      color: rgba(190, 190, 200, 0.72);
     }
 
     .bt-empty {
@@ -303,6 +321,6 @@ in {
 
   wayland.windowManager.hyprland.settings.layerrule = [
     "blur, eww-bluetooth"
-    "ignorezero, eww-bluetooth"
+    "ignorealpha 0.2, eww-bluetooth"
   ];
 }

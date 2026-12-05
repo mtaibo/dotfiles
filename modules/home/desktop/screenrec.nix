@@ -3,6 +3,7 @@ let
   pidFile = "\"$XDG_RUNTIME_DIR/screen-record.pid\"";
   lastFile = "\"$XDG_RUNTIME_DIR/screen-record.last\"";
   c = config.lib.stylix.colors;
+  rgb = name: "${c."${name}-rgb-r"}, ${c."${name}-rgb-g"}, ${c."${name}-rgb-b"}";
 
   # SUPER+J starts recording the focused screen and again stops it, saving an
   # mp4 in ~/downloads. wf-recorder runs in the background; stopping it with
@@ -63,10 +64,17 @@ in {
 
   programs.waybar.style = ''
     #custom-recording {
-      background: alpha(@island, 0.75);
-      border-radius: ${toString (config.wayland.windowManager.hyprland.settings.decoration.rounding + 6)}px;
-      padding: 12px 20px;
-      margin-left: 5px;
+      background: linear-gradient(
+        180deg,
+        rgba(56, 56, 62, 0.56) 0%,
+        rgba(${rgb "base00"}, 0.48) 100%
+      );
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      border-top-color: rgba(255, 255, 255, 0.26);
+      border-radius: 999px;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
+      padding: 10px 16px;
+      margin-left: 6px;
       color: ${c.withHashtag.base08};
     }
   '';

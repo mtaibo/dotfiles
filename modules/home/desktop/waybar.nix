@@ -4,53 +4,51 @@ let
   # "rrggbb" -> "r, g, b" so the CSS can use rgba() with Stylix colours.
   rgb = name: "${c."${name}-rgb-r"}, ${c."${name}-rgb-g"}, ${c."${name}-rgb-b"}";
   accentCss = "${config.xdg.configHome}/waybar/matugen-colors.css";
-  font = "JetBrainsMono Nerd Font Propo";
-  # A little rounder than the windows.
-  radius = config.wayland.windowManager.hyprland.settings.decoration.rounding + 6;
+  sansFont = config.stylix.fonts.sansSerif.name;
+  iconFont = "JetBrainsMono Nerd Font Propo";
+  # Icons built via JSON escapes so PUA Nerd Font glyphs never get stripped.
+  cpuIcon = builtins.fromJSON ''"\uf4bc"'';
+  gpuIcon = builtins.fromJSON ''"\udb80\udf79"'';
 
-  # Bell for the bar: dunst's history count, or what's queued while
-  # "do not disturb" (dunst paused) is on.
-  notifications = pkgs.writeShellApplication {
-    name = "waybar-notifications";
-    runtimeInputs = [ pkgs.dunst ];
-    text = ''
-      en=$([ "$(cat "$XDG_RUNTIME_DIR/system-language" 2>/dev/null)" = en ] && echo 1 || true)
-      if [ "$(dunstctl is-paused)" = true ]; then
-        n=$(dunstctl count waiting)
-        state=dnd
-        tip=$([ -n "$en" ] && echo "Do not disturb · $n waiting" || echo "No molestar · $n pendientes")
-      else
-        n=$(dunstctl count history)
-        state=$([ "$n" -gt 0 ] && echo notification || echo none)
-        tip=$([ -n "$en" ] && echo "$n recent notifications" || echo "$n notificaciones recientes")
-      fi
-      if [ "$n" -gt 0 ]; then n="$n "; else n=""; fi
-      if [ -n "$en" ]; then
-        tip="$tip\nClick: do not disturb · Right: show the last one · Middle: clear"
-      else
-        tip="$tip\nClic: no molestar · Derecho: mostrar la última · Central: borrar"
-      fi
-      printf '{"text":"%s","alt":"%s","class":"%s","tooltip":"%s"}\n' "$n" "$state" "$state" "$tip"
-    '';
-  };
+  # Crisp isometric Minecraft grass block icon rendered natively by GTK CSS.
+  mcGrassSvg = pkgs.writeText "minecraft-grass.svg" ''
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+      <polygon points="12,2 21,6.8 12,11.6 3,6.8" fill="#73c959"/>
+      <polygon points="3,6.8 12,11.6 12,22 3,17.2" fill="#8f603a"/>
+      <polygon points="21,6.8 12,11.6 12,22 21,17.2" fill="#6b4528"/>
+      <polygon points="3,6.8 12,11.6 12,15.0 9.6,13.7 9.6,12.5 7.2,11.2 7.2,12.6 5.2,11.5 5.2,10.0 3,8.8" fill="#59ad42"/>
+      <polygon points="21,6.8 12,11.6 12,15.0 14.4,13.7 14.4,12.5 16.8,11.2 16.8,12.4 18.8,11.3 18.8,9.9 21,8.8" fill="#448c32"/>
+      <polyline points="3,6.8 12,11.6 21,6.8" fill="none" stroke="#9be382" stroke-width="0.6" stroke-opacity="0.7"/>
+    </svg>
+  '';
 
   # The player island: title and artist (40 characters at most) with a note,
-  # or a pause icon when paused; nothing (so the island hides) when nothing
-  # plays. `media-info` comes from eww.nix.
+  # or a pause icon when paused; YouTube videos show a Play/Pause icon and
+  # "YouTube Video" (full title stays in the tooltip and popup); nothing
+  # (so the island hides) when nothing plays. `media-info` comes from eww.nix.
   media = pkgs.writeShellApplication {
     name = "waybar-media";
     runtimeInputs = [ pkgs.jq ];
     text = ''
       media-info | jq -c '
         def esc: gsub("&"; "&amp;") | gsub("<"; "&lt;") | gsub(">"; "&gt;");
+        def is_yt: ((.url // "") | test("^https?://((www|m)\\.)?youtube\\.com/|^https?://youtu\\.be/"));
         if .status == "None" or .title == "" then {text: ""} else
           (.title + (if .artist != "" then " - " + .artist else "" end)) as $full
           | ($full | if length > 40 then .[0:39] + "…" else . end) as $short
-          | {
-              text: ((if .status == "Playing" then "󰝚" else "󰏤" end) + "  " + ($short | esc)),
-              tooltip: ($full | esc),
-              class: (.status | ascii_downcase)
-            }
+          | if is_yt then
+              {
+                text: ((if .status == "Playing" then "\udb81\udc0a" else "\udb80\udfe4" end) + "  YouTube Video"),
+                tooltip: ($full | esc),
+                class: [(.status | ascii_downcase), "youtube"]
+              }
+            else
+              {
+                text: ((if .status == "Playing" then "\udb81\udf5a" else "\udb80\udfe4" end) + "  " + ($short | esc)),
+                tooltip: ($full | esc),
+                class: (.status | ascii_downcase)
+              }
+            end
         end'
     '';
   };
@@ -105,12 +103,12 @@ let
         avg=$(( (avg * 3 + cpu * 10) / 4 ))
         echo "$avg" > "$state"
         shown=$(( (avg + 5) / 10 ))
-        text="󰻠 $shown°"
+        text="${cpuIcon} $shown°"
         tip="CPU: $shown °C ($([ -n "$en" ] && echo "peak" || echo "pico") $cpu °C)"
         if [ "$shown" -ge 90 ]; then class=hot; elif [ "$shown" -ge 80 ]; then class=warm; fi
       fi
       if [ -n "$gpu" ]; then
-        text="$text  󰢮 $gpu°"; tip="$tip\nGPU: $gpu °C"
+        text="$text  ${gpuIcon} $gpu°"; tip="$tip\nGPU: $gpu °C"
         if [ "$gpu" -ge 83 ]; then class=hot; elif [ "$gpu" -ge 80 ] && [ "$class" = ok ]; then class=warm; fi
       fi
       if [ -n "$board" ]; then
@@ -238,7 +236,7 @@ in {
     settings.main = {
       layer = "top";
       position = "top";
-      margin-top = 6;
+      margin-top = 8;
       margin-left = 10;
       margin-right = 10;
       spacing = 0;
@@ -247,7 +245,7 @@ in {
       modules-left = [ "custom/clock" "custom/temps" ]
         ++ lib.optional hasRgb "custom/leds" ++ [ "custom/media" ];
       modules-center = [ "hyprland/workspaces" ];
-      modules-right = [ "custom/recording" "custom/minecraft" "tray" "custom/bluetooth" "custom/language" "custom/notifications" "pulseaudio" ];
+      modules-right = [ "custom/recording" "group/games" "custom/bluetooth" "custom/language" "pulseaudio" ];
 
       "custom/clock" = {
         exec = "${clock}/bin/waybar-clock";
@@ -282,11 +280,18 @@ in {
         on-click-right = "playerctl next";
       };
 
+      # Minecraft and tray apps (Steam, Cider…) share one glass pill.
+      "group/games" = {
+        orientation = "horizontal";
+        modules = [ "custom/minecraft" "tray" ];
+      };
+
       # Minecraft: a click opens the menu (see minecraftMenu above). Waybar
       # waits on a menu action's output, so a launcher started directly froze
       # the whole bar until it quit; Hyprland starts it instead.
+      # The grass block icon is painted via CSS background-image on the space.
       "custom/minecraft" = {
-        format = "󰍳";
+        format = " ";
         tooltip-format = "Minecraft";
         menu = "on-click";
         menu-file = "${minecraftMenu}";
@@ -296,10 +301,10 @@ in {
         };
       };
 
-      # Only apps running in the background (Claude, Cider…).
+      # Only apps running in the background (Steam, Claude, Cider…).
       tray = {
-        icon-size = 20;
-        spacing = 8;
+        icon-size = 19;
+        spacing = 4;
       };
 
       # Bluetooth (bluetooth.nix): a click opens the popup with the devices,
@@ -335,21 +340,6 @@ in {
         persistent-workspaces = lib.genAttrs [ "1" "2" "3" "4" ] (_: [ ]);
       };
 
-      "custom/notifications" = {
-        exec = "${notifications}/bin/waybar-notifications";
-        return-type = "json";
-        interval = 1;
-        format = "{text}{icon}";
-        format-icons = {
-          none = "󰂚";
-          notification = "󱅫";
-          dnd = "󰂛";
-        };
-        on-click = "dunstctl set-paused toggle";
-        on-click-right = "dunstctl history-pop";
-        on-click-middle = "dunstctl history-clear";
-      };
-
       # The volume; a click opens the popup (audio.nix) with a slider and the
       # outputs and inputs, a right click mutes it.
       pulseaudio = {
@@ -373,64 +363,135 @@ in {
 
       * {
         all: unset;
-        font-family: "${font}";
-        font-size: 17px;
-        font-weight: bold;
+        font-family: "${sansFont}", "${iconFont}";
+        font-size: 16px;
+        font-weight: 500;
       }
 
       window#waybar {
         background: transparent;
-        color: @text;
+        color: rgba(242, 242, 247, 0.94);
       }
 
-      /* Islands: one dark, wallpaper-tinted pill per module. */
+      /* Floating frosted-glass pills with subtle vertical sheen and top specular
+         rim over Hyprland's blur. No outer drop shadow so Hyprland's blur stays
+         strictly clipped inside the rounded pill edges. */
       #custom-clock,
       #custom-temps,
       #custom-leds,
-      #custom-minecraft,
-      #tray,
+      #games,
       #custom-bluetooth,
       #custom-language,
       #workspaces,
-      #custom-notifications,
       #pulseaudio,
       #custom-media {
-        background: alpha(@island, 0.75);
-        border-radius: ${toString radius}px;
-        padding: 12px 20px;
-        margin-left: 5px;
+        background: linear-gradient(
+          180deg,
+          rgba(56, 56, 62, 0.56) 0%,
+          rgba(${rgb "base00"}, 0.48) 100%
+        );
+        border: 1px solid rgba(255, 255, 255, 0.16);
+        border-top-color: rgba(255, 255, 255, 0.26);
+        border-radius: 999px;
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
+        padding: 10px 18px;
+        margin-left: 6px;
+        color: rgba(242, 242, 247, 0.94);
+        transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
       }
 
       #custom-clock {
         margin-left: 0;
+        font-weight: 600;
+      }
+
+      #custom-leds,
+      #custom-bluetooth {
+        padding: 10px 16px;
+      }
+
+      #games {
+        padding: 5px 8px;
+      }
+
+      #games #custom-minecraft {
+        min-width: 20px;
+        min-height: 20px;
+        padding: 5px 7px;
+        border-radius: 999px;
+        background-image: url("file://${mcGrassSvg}");
+        background-repeat: no-repeat;
+        background-position: center;
+        background-size: 19px 19px;
+        transition: background-color 140ms ease;
+      }
+
+      #games #custom-minecraft:hover {
+        background-color: rgba(255, 255, 255, 0.14);
+      }
+
+      #games #tray {
+        padding: 0 2px 0 2px;
+      }
+
+      #games #tray > * {
+        padding: 5px 6px;
+        border-radius: 999px;
+        transition: background 140ms ease;
+      }
+
+      #games #tray > *:hover {
+        background: rgba(255, 255, 255, 0.14);
+      }
+
+      #custom-leds:hover,
+      #custom-bluetooth:hover,
+      #custom-language:hover,
+      #pulseaudio:hover,
+      #custom-media:hover {
+        background: linear-gradient(
+          180deg,
+          rgba(74, 74, 82, 0.64) 0%,
+          rgba(${rgb "base01"}, 0.56) 100%
+        );
+        border-color: rgba(255, 255, 255, 0.26);
+        border-top-color: rgba(255, 255, 255, 0.34);
       }
 
       #workspaces {
-        padding: 8px 12px;
+        padding: 5px 6px;
       }
 
       #workspaces button {
-        padding: 4px 8px;
+        padding: 5px 13px;
         margin: 0 2px;
-        border-radius: ${toString (radius - 4)}px;
-        color: @text;
-        transition: all 0.5s cubic-bezier(.55, -0.68, .48, 1.682);
+        border-radius: 999px;
+        color: rgba(235, 235, 242, 0.92);
+        font-weight: 500;
+        transition: background 140ms ease, color 140ms ease, padding 160ms ease;
       }
 
-      /* Workspaces without windows fade to grey. */
+      /* Workspaces without windows fade to muted grey. */
       #workspaces button.empty {
-        color: @muted;
+        color: rgba(178, 178, 188, 0.65);
       }
 
       #workspaces button:hover {
-        color: @accent;
+        background: rgba(255, 255, 255, 0.12);
+        color: #ffffff;
       }
 
       #workspaces button.active {
-        padding: 4px 14px;
-        color: @surface;
-        background: alpha(@accent_fixed, 0.75);
-        transition: all 0.3s cubic-bezier(.55, -0.68, .48, 1.682);
+        padding: 5px 18px;
+        color: #161618;
+        font-weight: 600;
+        background: @accent;
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.38);
+      }
+
+      #workspaces button.active:hover {
+        background: @accent;
+        color: #161618;
       }
 
       #workspaces button.urgent {
@@ -446,19 +507,15 @@ in {
       }
 
       #custom-leds.off {
-        color: @muted;
+        color: rgba(178, 178, 188, 0.65);
       }
 
       #pulseaudio.muted {
         color: ${c.withHashtag.base08};
       }
 
-      #custom-notifications.dnd {
-        color: @muted;
-      }
-
       #custom-bluetooth.off {
-        color: @muted;
+        color: rgba(178, 178, 188, 0.65);
       }
 
       #custom-bluetooth.connected {
@@ -466,32 +523,67 @@ in {
       }
 
       #custom-media.paused {
-        color: @muted;
+        color: rgba(178, 178, 188, 0.70);
       }
 
       tooltip {
-        background: rgba(0, 0, 0, 0.8);
-        border-radius: ${toString radius}px;
-        padding: 8px 12px;
+        background: linear-gradient(
+          180deg,
+          rgba(56, 56, 62, 0.86) 0%,
+          rgba(${rgb "base00"}, 0.82) 100%
+        );
+        border: 1px solid rgba(255, 255, 255, 0.16);
+        border-top-color: rgba(255, 255, 255, 0.24);
+        border-radius: 14px;
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+        padding: 8px 14px;
       }
 
       tooltip label {
-        color: @text;
+        color: rgba(242, 242, 247, 0.94);
+        font-size: 13px;
       }
 
       menu {
-        background: rgba(${rgb "base00"}, 0.92);
-        border-radius: 12px;
+        background: linear-gradient(
+          180deg,
+          rgba(56, 56, 62, 0.88) 0%,
+          rgba(${rgb "base00"}, 0.84) 100%
+        );
+        border: 1px solid rgba(255, 255, 255, 0.16);
+        border-top-color: rgba(255, 255, 255, 0.26);
+        border-radius: 18px;
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
         padding: 6px;
       }
 
+      menu separator {
+        background: rgba(255, 255, 255, 0.12);
+        min-height: 1px;
+        margin: 5px 10px;
+      }
+
       menu menuitem {
-        padding: 4px 10px;
-        border-radius: 8px;
+        padding: 8px 14px;
+        border-radius: 999px;
+        font-size: 14px;
+        font-weight: 500;
+        color: rgba(242, 242, 247, 0.94);
+        transition: background 120ms ease, color 120ms ease;
       }
 
       menu menuitem:hover {
-        background: alpha(@accent, 0.25);
+        background: @accent;
+        color: #161618;
+      }
+
+      menu menuitem:hover label {
+        color: #161618;
+        font-weight: 600;
+      }
+
+      menu menuitem:disabled label {
+        color: rgba(178, 178, 188, 0.45);
       }
     '';
   };

@@ -121,7 +121,7 @@ in {
       # Frosted glass behind the bar, notifications and launcher
       layerrule = [
         "blur, waybar"
-        "ignorezero, waybar"
+        "ignorealpha 0.2, waybar"
         "blur, notifications"
         "ignorezero, notifications"
         "blur, vicinae"
