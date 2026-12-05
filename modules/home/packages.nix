@@ -12,6 +12,7 @@
     opam
     jdk21
     maven
+    platformio-core
   ] ++ lib.optionals pkgs.stdenv.hostPlatform.isDarwin [
     kitty
   ] ++ lib.optionals pkgs.stdenv.hostPlatform.isLinux [
