@@ -66,7 +66,7 @@ The Raspberry Pi 5 that hosts [tphome](https://github.com/mtaibo/tphome) and my 
 | **CLI tools** | eza, bat, git, GitHub CLI |
 | **AI** | Claude Code, Antigravity CLI and OpenCode |
 | **Languages** | Node.js, Java 21 + Maven, OCaml + opam |
-| **Desktop (Linux)** | Hyprland, Stylix, Waybar, hyprlock, dunst, SDDM with a custom QML theme, Secure Boot (lanzaboote), NVIDIA, Firefox with the GNOME theme coloured by Stylix and uBlock Origin |
+| **Desktop (Linux)** | Hyprland, Stylix, Waybar frosted-glass pills, eww popups (media, LEDs, Bluetooth, audio), Quickshell grouped wallpaper picker (swww + matugen), Vicinae, hyprlock, dunst, SDDM custom QML theme, Secure Boot (lanzaboote), NVIDIA, Firefox with the GNOME theme coloured by Stylix and uBlock Origin |
 | **macOS extras** | Fonts, Kitty icon, Automator fullscreen shortcut, Colima + Docker, XcodeGen, Rosetta |
 | **Home server** | Docker, Tailscale, dnsmasq for `tp.home`, Samba storage, SSH keys pulled from GitHub |
 
@@ -83,11 +83,12 @@ dotfiles/
 │   ├── installer/         # USB installer ISO for the laptop
 │   └── tphome/            # Standalone Home Manager for the Pi
 ├── modules/
+│   ├── wallpapers.nix     # Grouped 4K wallpaper collection, 640 px thumbnails and JSON manifest
 │   ├── home/              # Shared user config: shell, packages, editors, browsers
-│   │   └── desktop/       # Linux desktop: Hyprland, kitty, Waybar, hyprlock, dunst
+│   │   └── desktop/       # Linux desktop: Hyprland, kitty, Waybar, eww popups, wallpaper picker, hyprlock, dunst
 │   └── nixos/             # Linux system config: workstation.nix (shared), boot, Hyprland, NVIDIA, Stylix
-├── assets/                # Plain config files that Home Manager links into place
-│                          # (zsh, kitty, opencode, wallpapers, SDDM theme…)
+├── assets/                # Plain config files and media that Home Manager links into place
+│                          # (zsh, kitty, opencode, Quickshell picker, wallpapers, SDDM theme…)
 ├── docs/                  # Write-ups of hardware problems (desktop cooling)
 ├── scripts/               # Pi helpers (SSH keys, Samba, Docker) and the desktop's cooling test
 └── install-rpi.sh         # One-shot bootstrap for a fresh Raspberry Pi

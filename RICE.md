@@ -27,15 +27,16 @@ I wanted my PC to feel as calm as a Mac: dark greys, frosted glass, one accent c
 | Login screen | SDDM + custom QML theme | [`modules/nixos/desktop/greeter.nix`](modules/nixos/desktop/greeter.nix), [`assets/sddm/`](assets/sddm/) |
 | Lock + login design | Shared Nix attrset | [`modules/lockscreen.nix`](modules/lockscreen.nix) |
 | Window manager | Hyprland | [`modules/home/desktop/hyprland.nix`](modules/home/desktop/hyprland.nix) |
-| Wallpapers | swww, a Quickshell carousel picker and matugen accents, on SUPER+W | [`modules/wallpapers.nix`](modules/wallpapers.nix), [`modules/home/desktop/wallpaper.nix`](modules/home/desktop/wallpaper.nix) |
-| Top bar | Waybar | [`modules/home/desktop/waybar.nix`](modules/home/desktop/waybar.nix) |
+| Wallpapers | swww, 144 Hz Quickshell grouped carousel picker and matugen accents, on SUPER+W | [`modules/wallpapers.nix`](modules/wallpapers.nix), [`modules/home/desktop/wallpaper.nix`](modules/home/desktop/wallpaper.nix), [`assets/quickshell/wallpaper-picker/`](assets/quickshell/wallpaper-picker/) |
+| Top bar | Waybar (frosted-glass pills, grouped games + tray) | [`modules/home/desktop/waybar.nix`](modules/home/desktop/waybar.nix) |
+| Bar popups | eww frosted-glass cards (media, LEDs, Bluetooth, audio) | [`eww.nix`](modules/home/desktop/eww.nix), [`leds.nix`](modules/home/desktop/leds.nix), [`bluetooth.nix`](modules/home/desktop/bluetooth.nix), [`audio.nix`](modules/home/desktop/audio.nix) |
+| Screen recording | `wf-recorder` + bar dot indicator, on SUPER+J | [`modules/home/desktop/screenrec.nix`](modules/home/desktop/screenrec.nix) |
 | Launcher | Vicinae | [`modules/home/desktop/vicinae.nix`](modules/home/desktop/vicinae.nix) |
 | Notifications | dunst | [`modules/home/desktop/dunst.nix`](modules/home/desktop/dunst.nix) |
 | Lock screen | hyprlock | [`modules/home/desktop/hyprlock.nix`](modules/home/desktop/hyprlock.nix) |
 | Terminal | kitty | [`modules/home/desktop/kitty.nix`](modules/home/desktop/kitty.nix) |
 | Music | Cider (Apple Music), themed to match | [`modules/home/desktop/cider.nix`](modules/home/desktop/cider.nix) |
 | Shortcut cheatsheet | rofi over `hyprctl binds`, on SUPER+H | [`modules/home/desktop/cheatsheet.nix`](modules/home/desktop/cheatsheet.nix) |
-| Music popup | eww, from the bar's player | [`modules/home/desktop/eww.nix`](modules/home/desktop/eww.nix) |
 | Prompt | Starship | [`modules/home/starship.nix`](modules/home/starship.nix) |
 | System info | fastfetch | [`modules/home/fastfetch.nix`](modules/home/fastfetch.nix) |
 | Browser | Firefox + firefox-gnome-theme | [`modules/home/browsers/firefox.nix`](modules/home/browsers/firefox.nix) |
@@ -101,22 +102,30 @@ The accents are deliberately muted versions of Apple's system colours, so even s
 
 ## 🧊 How the glass works
 
-Every glass surface is two layers:
+Every glass surface is built from the same layered recipe so the bar, popups, menus, notifications, launcher and wallpaper picker all feel like one material:
 
-1. **The fill** — the component paints itself with `base00` at partial alpha (`#1c1c1e99` on notifications; the bar's islands use the wallpaper's dark surface tone at 75 % instead) and a 1 px border of white at 8–15 % opacity. That faint edge is what makes it read as glass rather than just "transparent".
+1. **The fill & rim** — dark neutral `base00` (`#1c1c1e`) at partial alpha with a subtle vertical top-to-bottom sheen, a `1 px` white 16 % border whose top edge brightens to 26 %, and an inner `inset 0 1px 0 rgba(255, 255, 255, 0.16)` specular highlight:
+   - **Waybar pills (`999 px` radius):** `rgba(56, 56, 62, 0.56)` → `rgba(28, 28, 30, 0.48)` — light enough for Hyprland's blur and wallpaper tones to breathe through.
+   - **eww popups (`22 px` radius cards):** `0.62` → `0.54` — slightly denser so multi-line device lists and sliders stay crisp over bright wallpapers.
+   - **GTK bar menus & tooltips (`18 px` / `14 px`):** `0.88` → `0.84` (xdg-popups aren't layer-shell blurred), with pill items that light up in the live `@accent` on hover.
+   - **Active pills everywhere** (Waybar active workspace, wallpaper picker active category, active audio/LED/menu pills): filled with the wallpaper's live matugen accent and `#161618` semibold text.
 2. **The blur** — Hyprland blurs whatever is behind specific layer-shell surfaces, picked by namespace:
 
 ```nix
 decoration.blur = { enabled = true; size = 5; passes = 2; brightness = 0.7; contrast = 1.0; noise = 0.02; vibrancy = 0.1; };
 
 layerrule = [
-  "blur, waybar"        "ignorezero, waybar"
+  "blur, waybar"        "ignorealpha 0.2, waybar"
+  "blur, eww-media"     "ignorealpha 0.2, eww-media"
+  "blur, eww-leds"      "ignorealpha 0.2, eww-leds"
+  "blur, eww-bluetooth" "ignorealpha 0.2, eww-bluetooth"
+  "blur, eww-audio"     "ignorealpha 0.2, eww-audio"
   "blur, notifications" "ignorezero, notifications"
   "blur, vicinae"       "ignorealpha 0, vicinae"
 ];
 ```
 
-`ignorezero` stops Hyprland from blurring the fully transparent gaps between the bar's islands, so only the islands themselves are frosted. The blur is deliberately light (2 passes of size 5), so the shapes of the wallpaper still show through, and `brightness = 0.7` darkens whatever is behind the glass. That is what keeps grey text in a 70 % transparent terminal readable even over a bright wallpaper; a heavier, undarkened blur turned bright skies into a milky haze.
+`ignorealpha 0.2` (combined with keeping `box-shadow` strictly `inset` on blurred surfaces) clips Hyprland's blur tightly inside each pill and popup's exact rounded contour — with `ignorezero` or an outer drop shadow, faint shadow/anti-aliased pixels outside the corners caused a rectangular blurred halo around every pill. The blur is deliberately light (2 passes of size 5), so the shapes of the wallpaper still show through, and `brightness = 0.7` darkens whatever is behind the glass. That is what keeps grey text in a 70 % transparent terminal readable even over a bright wallpaper; a heavier, undarkened blur turned bright skies into a milky haze.
 
 The login screen does its own blur in Qt (see below), since it runs before Hyprland exists.
 
@@ -177,6 +186,7 @@ Stylix wants to paint the active border in the blue accent. I override it with `
 | `SUPER` + `W` | Next wallpaper |
 | `SUPER` + `Shift` + `W` | Pick a wallpaper (with previews) |
 | `SUPER` + `H` | Shortcut cheatsheet |
+| `SUPER` + `J` | Record focused screen (`wf-recorder` to `~/downloads`) |
 | `SUPER` + `K` | Open Cider (also brings it back when hidden) |
 | `SUPER` + `N` | Hide or show the bar |
 | `SUPER` + `M` | Exit Hyprland |
@@ -200,43 +210,96 @@ Every binding is a `bindd`, a bind with a description (in Spanish, without comma
 
 ### The picker
 
-A full-screen [Quickshell](https://quickshell.org) carousel adapted from [hyprquickpaper](https://github.com/iamsurjog/hyprquickpaper) ([`assets/quickshell/wallpaper-picker/shell.qml`](assets/quickshell/wallpaper-picker/shell.qml)): one row of tall previews floating over the desktop, with no window around them. The one in the middle is the largest and the rest shrink and bunch up towards the edges; moving glides the row so the selection stays centred. It opens on the wallpaper in use. Arrows (or A / D), the wheel (one wallpaper per notch) or dragging with the left button, anywhere on screen, to move, hovering to pick one, Enter, Space or click to apply, Esc, W or a click outside to close.
+A full-screen [Quickshell](https://quickshell.org) carousel ([`assets/quickshell/wallpaper-picker/shell.qml`](assets/quickshell/wallpaper-picker/shell.qml)): one row of rounded previews floating over a light scrim, with a floating glass category bar above it (`Nature`, `Places`, `Space`, `Abstract`, `Hollow Knight`, `All`, translated with `system-language`) and the wallpaper's title below. It opens directly in the active wallpaper's category, centred on the one in use, so themed sets stay out of the way until selected.
 
 ```
-                ▫ ▫ ▪ ▪ ▮ ▮ █ █ █ ▮ ▮ ▪ ▪ ▫ ▫
-                            ▲
-                      selected, largest
+         ( Nature 12 · Places 8 · Space 6 · Abstract 6 · Hollow Knight 5 · All 37 )
+
+                     ▫ ▫ ▪ ▪ ▮ ▮ █ █ █ ▮ ▮ ▪ ▪ ▫ ▫
+                                   ▲
+                             Mountain · 1 / 12
 ```
 
-`wallpaper pick` passes the collection, the thumbnails and the current wallpaper's name to it through the environment, and the carousel runs `wallpaper set` on the chosen one, so it gets the same grow transition (from the cursor, i.e. the clicked preview) and matugen colours as `SUPER + W`. `-n` keeps a second `SUPER + Shift + W` from opening another one. The previews are 500 px tall thumbnails made once at build time, so it opens instantly instead of decoding 5K images; each has a soft blurred shadow drawn with Qt's `MultiEffect`.
+- **Navigation:** `←` / `→` (or `A` / `D` / `H` / `L`), wheel or touchpad scroll, or a continuous 1:1 left-button drag with momentum and snap on release; `↑` / `↓`, `Tab` / `Shift+Tab`, `1`–`9` or clicking a pill switches category; clicking a side card centres it, clicking the centred card (or double-clicking any card, `Enter` or `Space`) applies it, and `Esc`, `W`, `Q` or clicking outside closes it.
+- **144 Hz rendering:** `wallpaper pick` passes a build-time JSON manifest (`modules/wallpapers.nix`), 640 px tall pre-generated thumbnails, the current wallpaper and the live matugen accent via environment variables. Cards keep a fixed GPU texture size (sharing one rounded mask) and animate solely through GPU `scale` + translation with a cached `RectangularShadow` — avoiding per-frame FBO reallocations and blur passes. `-n` keeps a second `SUPER + Shift + W` from opening another picker.
 
 ### Colours that follow the wallpaper
 
 Every time the wallpaper changes, [matugen](https://github.com/InioX/matugen) reads it and builds a Material You palette, and the script makes every open kitty reload (`SIGUSR1`). Mostly the accent tones are used, which keeps the "one accent" idea: the accent simply becomes the wallpaper's colour.
 
 - **Terminal:** matugen's primary, tertiary and secondary tones replace the terminal's blue, magenta and cyan (and their bright versions). The prompt uses them for git status and a nix shell, and fastfetch for its icons. Mountain turns them sky blue, the forest green, curvy lavender.
-- **Bar:** Waybar's islands take the palette's dark surface tone and the active workspace and hovers its accent (see [Top bar](#-top-bar--waybar)).
+- **Bar & popups:** Waybar's pills and eww's popups keep neutral dark frosted glass while matugen's `@accent` paints the active workspace pill, connected Bluetooth, active popup controls/devices, menu hover pills and the wallpaper picker's active category and focused card border (see [Top bar](#-top-bar--waybar)).
 - **Cider:** its accent colour (see [Music](#-music--cider)).
 - **`ls` / `l` (eza):** eza's default theme paints most columns red, yellow and green, which would never change. `EZA_COLORS` (set in `shell.nix`, starting with `reset` to drop its per-extension colours) redraws it with only the three accent tones and greys: folders and your user in the accent, permission bits `r` / `w` / `x` in the three tones, sizes white with grey units, links, dates, dashes and the header grey. A matching minimal `LS_COLORS` replaces the one NixOS's `dircolors` sets. Red is kept only for broken links and deleted or conflicted files in git.
 - **Kept fixed on purpose:** the terminal's red, green and yellow keep their meaning for other programs (errors, `git diff`, warnings), and the greys, background and foreground stay Stylix's so text stays readable on the glass.
 - **Why matugen and not wallust** (which Hyprlust uses): wallust takes colours straight from the picture, and on dark wallpapers several of them came out dark grey, unreadable on a dark terminal. Material You tones have a guaranteed lightness for dark themes, so every wallpaper gives a readable accent.
 - kitty loads the result with `globinclude matugen-colors.conf` after Stylix's colours; `eza` no longer uses `--color-scale=size`, whose fixed RGB greens ignored the palette.
 
-**The collection** ([`modules/wallpapers.nix`](modules/wallpapers.nix)) is mostly dark, low-colour pictures that already ship in nixpkgs under free licences, so nothing is downloaded from random sites and the set is reproducible:
+### The collection (37 wallpapers, 5 categories)
 
-| File | From | |
-|---|---|---|
-| `mountain.png` | KDE Plasma "Mountain" (dark variant) | **Default.** Snowy peaks against a grey night sky |
-| `darkest-hour.jpg` | KDE Plasma "Darkest Hour" | A misty lake at blue hour |
-| `forest-path.jpg` | KDE Plasma "Path" | A path through a dark pine forest |
-| `curvy.png` | GNOME "curvy" (dark) | Grey curves; converted from JPEG XL at build time, since swww can't read it |
-| `nineish-dark-gray.png` | NixOS artwork | The NixOS logo on dark grey |
-| `lake.jpg` | [`assets/wallpapers/`](assets/wallpapers/) | My original sunny lake |
-| `hollow-knight-cliffs.jpg` | [`assets/wallpapers/`](assets/wallpapers/) | Hollow Knight: the Knight on blue, windy cliffs |
-| `hollow-knight-city.jpg` | [`assets/wallpapers/`](assets/wallpapers/) | Hollow Knight: the Knight looking out over a dark blue city |
-| `hollow-knight-nail.jpg` | [`assets/wallpapers/`](assets/wallpapers/) | Hollow Knight: the Knight with its nail, black and white |
-| `hollow-knight-pharloom.jpg` | [`assets/wallpapers/`](assets/wallpapers/) | Hollow Knight: Silksong — Hornet looking over a temple and cable car in Pharloom, warm painted scene |
-| `hollow-knight-garden.jpg` | [`assets/wallpapers/`](assets/wallpapers/) | Hollow Knight: a painted night garden with lanterns and a giant knight |
+Declared in [`modules/wallpapers.nix`](modules/wallpapers.nix) as an ordered list of `{ file, title, group, path }` entries that builds three Nix derivations: `collection` (a `linkFarm`), `thumbnails` (640 px tall JPEGs generated once at build time for 1440p sharpness) and `manifest` (`wallpapers.json`, consumed by both `wallpaper next` via `jq` and the Quickshell picker). Every image is ≥ 2560×1440 (most 3K–5K):
+
+#### Nature (12)
+
+| File | Title | Source | Description |
+|---|---|---|---|
+| `mountain.png` | Mountain | KDE Plasma (dark, 5K) | **Default.** Snowy peaks against a calm grey night sky |
+| `norway-arctic-sea.jpg` | Arctic Sea, Norway | [`assets/wallpapers/`](assets/wallpapers/) (4K) | Minimalist dark Arctic ocean, distant snow range and a single boat wake |
+| `norway-fjord.jpg` | Lofoten Fjord | [`assets/wallpapers/`](assets/wallpapers/) (4K) | Moody Norwegian fjord framed by jagged peaks under low clouds |
+| `norway-moon.jpg` | Midnight Peak, Norway | [`assets/wallpapers/`](assets/wallpapers/) (4K) | Deep cobalt moon peeking behind a snowy peak reflected in a fjord |
+| `norway-dusk.jpg` | Lofoten Dusk | [`assets/wallpapers/`](assets/wallpapers/) (4K) | Stormy Arctic peak catching warm dusk light over mirror-still water |
+| `norway-aurora.jpg` | Nordic Aurora | [`assets/wallpapers/`](assets/wallpapers/) (4K) | Subtle, calm northern lights above a dark Norwegian fjord |
+| `darkest-hour.jpg` | Darkest Hour | KDE Plasma | Misty lake at blue hour |
+| `forest-path.jpg` | Forest Path | KDE Plasma | A quiet path through a dark pine forest |
+| `cold-ripple.jpg` | Cold Ripple | KDE Plasma | Minimalist monochrome wooden pier disappearing into lake fog |
+| `dark-peaks.jpg` | Dark Peaks | [`assets/wallpapers/`](assets/wallpapers/) (3K) | Dark slate mountain ridge catching warm golden alpenglow |
+| `glacier-lake.jpg` | Glacier Lake | [`assets/wallpapers/`](assets/wallpapers/) (4K) | Twilight glacial lake with a drifting iceberg and snow-dusted peaks |
+| `black-sand.jpg` | Black Sand | [`assets/wallpapers/`](assets/wallpapers/) (4K) | Aerial monochrome shot of white surf crashing onto volcanic black sand |
+
+#### Places (8)
+
+| File | Title | Source | Description |
+|---|---|---|---|
+| `apple-park-ring.jpg` | Apple Park Aerial | [`assets/wallpapers/`](assets/wallpapers/) (4K) | Golden-hour overhead view of the Apple Park ring and inner courtyard |
+| `apple-park-campus.jpg` | Apple Park Campus | [`assets/wallpapers/`](assets/wallpapers/) (4K) | Wide 16:9 aerial view of the Apple Park campus in Cupertino |
+| `lake.jpg` | Apple Park Pond | [`assets/wallpapers/`](assets/wallpapers/) (6K) | Calm sunlit reflection across the circular Apple Park pond |
+| `sf-golden-gate-fog.jpg` | Golden Gate Fog | [`assets/wallpapers/`](assets/wallpapers/) (4K) | Golden Gate Bridge and San Francisco skyline floating above blue-hour coastal fog |
+| `sf-golden-gate-sunset.jpg` | Golden Gate Dusk | [`assets/wallpapers/`](assets/wallpapers/) (4K) | Dramatic crimson and violet twilight behind the Golden Gate Bridge |
+| `sf-bay-twilight.jpg` | San Francisco Bay | [`assets/wallpapers/`](assets/wallpapers/) (4K) | Calm twilight panorama over the San Francisco Bay and glowing coastline |
+| `bay-bridge.jpg` | Bay Bridge Night | [`assets/wallpapers/`](assets/wallpapers/) (4K) | Monochrome San Francisco Bay Bridge at night with warm light trails |
+| `fog-castle.jpg` | Eltz Castle | [`assets/wallpapers/`](assets/wallpapers/) (4K) | Medieval castle rising from misty dark-green pine hills |
+
+#### Space (6)
+
+| File | Title | Source | Description |
+|---|---|---|---|
+| `space-saturn.jpg` | Saturn | [`assets/wallpapers/`](assets/wallpapers/) (4K) | Minimalist crescent-lit Saturn and moon suspended in pure black void |
+| `space-carina.jpg` | Cosmic Cliffs | [`assets/wallpapers/`](assets/wallpapers/) (4K) | ESA/NASA James Webb Space Telescope view of the Carina Nebula |
+| `space-tarantula.jpg` | Tarantula Nebula | [`assets/wallpapers/`](assets/wallpapers/) (4K) | Deep-space JWST infrared image of the Tarantula Nebula in charcoal and gold |
+| `space-jwst.jpg` | James Webb | [`assets/wallpapers/`](assets/wallpapers/) (4K) | The James Webb Space Telescope drifting against deep cosmic blue |
+| `space-iss-earth.jpg` | Earth from Orbit | [`assets/wallpapers/`](assets/wallpapers/) (4K) | Swirling atmospheric cyclone viewed from the International Space Station |
+| `space-galaxies.jpg` | Spiral Galaxies | [`assets/wallpapers/`](assets/wallpapers/) (4K) | High-contrast monochrome JWST capture of interacting spiral galaxies |
+
+#### Abstract (6)
+
+| File | Title | Source | Description |
+|---|---|---|---|
+| `monterey-dark.jpg` | Monterey Dark | [`assets/wallpapers/`](assets/wallpapers/) (4K) | Monochrome dark-grey macOS Monterey layered canyon waves |
+| `bigsur-dark.jpg` | Big Sur Dark | [`assets/wallpapers/`](assets/wallpapers/) (4K) | Minimalist dark-slate sculpted waves |
+| `ventura-dark.jpg` | Ventura Dark | [`assets/wallpapers/`](assets/wallpapers/) (4K) | Warm amber and deep indigo macOS Ventura dark bloom |
+| `glass-chip.png` | Glass Chip | GNOME (JXL → PNG) | Refractive frosted glass curves on an obsidian background |
+| `curvy.png` | Curvy | GNOME (JXL → PNG) | Minimal dark-grey organic curves |
+| `nineish-dark-gray.png` | NixOS Dark | NixOS artwork | The NixOS snowflake on calm dark grey |
+
+#### Hollow Knight (5)
+
+| File | Title | Source | Description |
+|---|---|---|---|
+| `hollow-knight-cliffs.jpg` | Howling Cliffs | [`assets/wallpapers/`](assets/wallpapers/) (4K) | The Knight standing on windswept blue cliffs |
+| `hollow-knight-city.jpg` | City of Tears | [`assets/wallpapers/`](assets/wallpapers/) (4K) | The Knight looking out over the rain-soaked blue city |
+| `hollow-knight-nail.jpg` | The Knight | [`assets/wallpapers/`](assets/wallpapers/) (4K) | Minimalist black-and-white portrait of the Knight with its nail |
+| `hollow-knight-pharloom.jpg` | Pharloom | [`assets/wallpapers/`](assets/wallpapers/) (1440p) | Silksong: Hornet overlooking a temple and cable car in warm painted tones |
+| `hollow-knight-garden.jpg` | Night Garden | [`assets/wallpapers/`](assets/wallpapers/) (3K) | Painted night garden lit by glowing lanterns and a towering knight |
 
 **One wallpaper everywhere.** The choice is stored as a symlink, `/var/lib/wallpaper/current`, and three things read it: swww restores it when the session starts, hyprlock uses it as the lock-screen background, and the SDDM theme uses it on the login screen, which keeps login and lock identical. It lives outside `$HOME` because my home is `0700` and the greeter runs as the `sddm` user. `systemd.tmpfiles` creates the directory (owned by me, readable by everyone) and the first link to the default; the `L` rule never overwrites an existing link, so the choice survives rebuilds. If the link ever breaks, the login screen falls back to Stylix's image.
 
@@ -244,36 +307,37 @@ Every time the wallpaper changes, [matugen](https://github.com/InioX/matugen) re
 
 ## 📊 Top bar — Waybar
 
-Copied from the bar in [binnewbs' Hyprland rice](https://github.com/binnewbs/arch-hyprland) (JaKooLit's "window middle" layout with the "islands" style, with the workspaces moved to the middle in place of the focused window, the network icon dropped, the bluetooth one turned into a popup for connecting devices, a keyboard layout indicator added and a music player instead of the power button): no bar behind the modules, just a row of dark islands floating 6 px from the top, each tinted by the wallpaper. I made it bigger (17 px text) and gave the islands 16 px corners (the windows' 10 px plus 6) instead of the original pills.
+Adapted from [binnewbs' Hyprland rice](https://github.com/binnewbs/arch-hyprland) (JaKooLit's "window middle" layout with floating islands, workspaces in the middle, Bluetooth/audio/media popups, keyboard layout indicator and no power button) and restyled as translucent frosted-glass pills (`border-radius: 999px`, subtle vertical glass sheen around 50 % opacity over Hyprland's blur, `1 px` white rim with a brighter top specular edge, Inter 16 px with Nerd Font icons) matching the wallpaper picker's category bar. The active workspace pill takes the wallpaper's live matugen accent with dark text.
 
 ```
- (   Sábado, 24 de Octubre 08:31 ) ( 󰝚  Song · Artist )        ( 1 2 3 4 )        ( 󰍳 ) ( ⋯ ) ( 󰂯 ) ( ES ) ( 1 󱅫 ) ( 󰋋 40% )
-   clock                          music player            workspaces    minecraft tray bluetooth layout notifications audio
+ (   Sábado, 5 de Diciembre 08:46 ) (  36°  󰍹 46° ) ( 󰌵 ) ( 󰐊  YouTube Video )    ( 1 2 3 4 )    ( ● ) ( [grass]   ) ( 󰂯 ) ( ES ) ( 󰋋 73% )
+   clock                             temps            leds   media                   workspaces      rec   games + tray   bt    lang   audio
 ```
 
 | Module | Shows | Click |
 |---|---|---|
-| Clock | `  Sábado, 24 de Octubre 08:31`, always date and time, capitalised by a small `waybar-clock` script (waybar's own clock only gives lowercase Spanish names) | Tooltip with the month's calendar |
-| Music player | What's playing: title and artist, 󰏤 and grey when paused; hidden when nothing plays. A custom module (`waybar-media`) built on the popup's `media-info`, not waybar's `mpris` module, because Cider's MPRIS metadata goes empty after skipping a song. `playerctl` follows the player in use through `playerctld` | Left: a wide glass popup centred under the click: small artwork with the title, artist and icon buttons (previous / play-pause / next) beside it, and a full-width progress bar with the times below (a click anywhere else, the bar included, closes it) · middle: play / pause · right: next |
-| Minecraft | 󰍳 | A menu (waybar's own `menu`, like Steam's tray icon): **Diosesmon** starts that Prism Launcher instance (the server's CurseForge modpack, Cobblemon) straight into its server with no launcher window; on a machine without it, it imports the pack's zip from `~/downloads` (put the two mods CurseForge won't hand out next to it, Prism picks them up). **Prism Launcher** opens the launcher. Both go through `hyprctl dispatch exec`: waybar waits on a menu action, so a launcher started directly froze the bar until it quit |
-| Tray | Icons of apps running in the background (Claude, Cider’s in white); hidden when there are none | Each app’s own (Cider: left shows the window, right opens its menu) |
-| Bluetooth | 󰂯, 󰂱 in the accent when something is connected (the tooltip names it), 󰂲 grey when it’s off. A `waybar-bluetooth` script over `bluetoothctl` (bluetooth.nix) | Left: a glass popup like the player’s: an on/off switch and the devices (connected, then paired, then the ones found by a scan that runs while it’s open), each with its icon, state and battery; a click connects it (pairing and trusting it the first time) or disconnects it. Opening it closes the player’s and vice versa · right: turn Bluetooth on or off |
-| Language | `ES` or `EN`, the keyboard layout and the system language at once (see [Language](#-language--es--en)) | Switches both |
-| Workspaces | Always four numbers, 1–4; the active one is a pill in the light accent with dark text, ones with windows in the text colour, empty ones grey | Switches workspace, scroll moves through them |
-| Notifications | 󰂚 with dunst's history count, 󱅫 when there are some, 󰂛 grey with the queued count in "do not disturb" | Left: toggle do not disturb · right: show the last one again · middle: clear |
-| Audio | Volume with its icon (headphones when they're the output), red when muted; no tooltip | Left: a glass popup like Bluetooth's (audio.nix): a slider for the output in use, with mute, and the outputs and inputs to pick the default from (`pactl`) · right: mute · scroll ±5 % |
+| Clock | `  Sábado, 5 de Diciembre 08:46`, always date and time, capitalised by `waybar-clock` (waybar's own clock only gives lowercase Spanish names) | Tooltip with the month's calendar |
+| Temperatures | `` CPU package temp (10 s moving average from `coretemp`) and `󰍹` GPU temp (`nvidia-smi`); turns orange at 80 °C and red at 90 °C (CPU) / 83 °C (GPU) | Tooltip shows instant CPU peak plus pump and case-fan RPMs (`it87`) |
+| LEDs | `󰌵` tinted in the current motherboard/case RGB colour (`󰌶` muted when off); only shown on hosts with `rgb-color` | Opens the frosted-glass LEDs popup (`leds.nix`) |
+| Music / Media | Title and artist (`󰝚  Song - Artist`, ≤ 40 chars) or **`󰐊  YouTube Video`** (`󰏤  YouTube Video` when paused) when a browser plays `youtube.com` / `youtu.be` (full video title + channel stay in the tooltip and popup; `music.youtube.com` still shows track info). Built on `media-info` (`eww.nix`) rather than waybar's `mpris` module | Left: frosted-glass media popup (`eww.nix`) · middle: play / pause · right: next |
+| Workspaces | Always four numbers, 1–4; the active one is a pill in live matugen `@accent` with `#161618` semibold text, occupied ones white-grey, empty ones muted grey | Switches workspace, scroll moves through them |
+| Screen recording | Red dot `●` (`screenrec.nix`) shown only while `wf-recorder` is running (`SUPER + J`) | Tooltip shows stop shortcut |
+| Games & Tray | `group/games`: an isometric Minecraft grass block SVG (`minecraft-grass.svg`) and background tray apps (Steam, Claude, Cider…) unified inside one glass pill with circular hover halos on every item | Minecraft opens a frosted-glass menu (**Diosesmon** launches the server instance directly, or **Prism Launcher**) via `hyprctl dispatch exec`; tray icons use each app's own menu styled with the same glass pill recipe |
+| Bluetooth | `󰂯`, `󰂱` in `@accent` when connected (tooltip lists connected devices), `󰂲` muted when off (`waybar-bluetooth`) | Left: frosted-glass Bluetooth popup (`bluetooth.nix`) · right: power on/off |
+| Language | `ES` or `EN`, keyboard layout and system language together (`language.nix`) | Switches both |
+| Audio | Volume with its icon (`󰋋` for headphones), red when muted; no tooltip | Left: frosted-glass Audio popup (`audio.nix`) · right: mute · scroll ±5 % |
 
-How it's built:
+### Bar styling & glass popups
 
-- **Colours.** matugen writes a few tones of the wallpaper's palette to `~/.config/waybar/matugen-colors.css`: `island` (its dark `surface_container`, at 75 %), `text` (secondary), `muted` (outline, for inactive workspaces), `accent` / `accent_fixed` (primary, for hover and the active-workspace pill) and `surface` (the pill's text). The style `@import`s it and the `wallpaper` script sends waybar `SIGUSR2` so it reloads on every wallpaper change. An activation step writes Stylix equivalents there until matugen has run with these names, so the import never fails.
-- **Font.** JetBrainsMono Nerd Font Propo in bold, as in the original. If the bar ever shows a sans font with icons glued to the text, it started before the font was registered: `systemctl --user restart waybar`. The original also turns on `font-feature-settings` (slashed zero, stylistic sets); I dropped them because they drew circles around letters and numbers.
-- **Isolated from GTK.** The style starts with `* { all: unset; }`, so the GTK theme can't leak paddings or backgrounds into the bar.
-- **Spanish dates.** The clock is a custom module: `date` with `LC_TIME=es_ES.UTF-8`, then `sed` capitalises the day and the month, and `cal -m` gives the tooltip. Waybar's clock can localise names (chrono's `L` flag) but not capitalise them.
-- **Hiding.** `SUPER + N` sends waybar `SIGUSR1`, which toggles it.
-- **Custom modules need `exec`.** A `custom/*` module with only a `format` is never drawn.
-- **Music popup.** Made with [eww](https://github.com/elkowar/eww) (`modules/home/desktop/eww.nix`), since rofi can only draw lists. `media-popup` opens it with `eww open --pos` centred on the cursor's x (the cursor is on the island that was clicked), plus a clear `media-closer` window behind it that closes it on any click elsewhere. Layer surfaces start below the bar's reserved space, so the closer starts 100 px above the top edge (a negative margin) to cover the bar too. A `media-info` script polls `playerctl` once a second while it's open and returns JSON (times from microseconds to `m:ss`, but for Cider everything comes from its local API on port 10767: with seamless transitions on, Cider's MPRIS length grows as it buffers the next song (a 3:45 song showed 5:35 and climbing), and after a skip its MPRIS metadata can stay empty; fields are split on the unit separator so empty ones don't shift the rest; the `cider` launcher creates a token in `~/.config/cider/api-token` and adds it to Cider's `connectivity.apiTokens`; artwork as the local file Cider and chromium give, or downloaded once into `~/.cache/media-art` when it's a URL). Accent and greys come from matugen (`~/.config/eww/colors.scss`), the glass is blurred by a Hyprland layer rule on `eww-media`, and an `eww` user service keeps the daemon running so it opens instantly. The bar had a power button and menu (lock, log out, reboot, power off) until I swapped it for the player.
-- **Notifications.** dunst has no notification centre, so a small `waybar-notifications` script asks `dunstctl` once a second (paused or not, history and waiting counts) and returns JSON for the module.
-- Stylix's Waybar target is off; the CSS is hand-written. It runs as a systemd user service.
+- **Pills & glass depth.** Every module is a `999 px` capsule (~42 px tall on 1440p, `padding: 10px 18px`, `Inter` 16 px weight 500 with `JetBrainsMono Nerd Font Propo` fallback for icons, tray icons 19 px). The fill uses a vertical dark-glass sheen (`0.56` → `0.48`) with a `1 px` white 16 % rim, brighter 26 % top edge and inner `inset 0 1px 0` specular highlight; outer drop shadows are omitted and Hyprland applies `ignorealpha 0.2, waybar` so the frosted blur clips strictly inside each pill's rounded contour.
+- **Popups (all four eww cards + GTK bar menus).** Clicking Media, LEDs, Bluetooth or Audio opens a `380 px` wide [eww](https://github.com/elkowar/eww) frosted-glass card (`22 px` radius, vertical sheen `0.62` → `0.54`, `1 px` white rim + brighter top edge + `inset 0 1px 0`, `Inter` typography, `ignorealpha 0.2` Hyprland blur) backed by a full-screen transparent `*-closer` window so clicking anywhere outside closes it, and opening one popup closes the others:
+  - **Media (`eww.nix`):** album artwork (`14 px` radius with subtle glass border), title/artist, circular transport buttons (play/pause filled in `$accent`), pill progress bar and times. Polls `media-info` (Cider's local API on port 10767 for accurate progress/art, MPRIS + `xesam:url` for everything else).
+  - **LEDs (`leds.nix`):** live colour indicator + circular master power toggle, colour swatches + wallpaper-accent swatch + rainbow hue pill slider, and collapsible rounded device cards with individual power toggles and a *"Same as general"* pill button.
+  - **Bluetooth (`bluetooth.nix`):** circular tinted Bluetooth badge, macOS-style pill power switch, live 120 s device scan while open, and rounded device rows (connected devices subtly framed with `$accent` state and battery).
+  - **Audio (`audio.nix`):** volume slider encapsulated inside an inner glass pill with circular mute toggle, plus Output and Input device lists as full pills where the active device lights up in `$accent` with `#161618` semibold text (read from `pw-dump` and switched with `wpctl`).
+  - **GTK menus (`waybar.nix`):** Steam's tray menu and Minecraft's menu use a matching `18 px` dark-glass menu with hairline separators and `999 px` pill items that light up in `@accent` with `#161618` text on hover.
+- **Icons & PUA safety.** Nerd Font glyphs in the Private Use Area are constructed with `builtins.fromJSON` / `jq` `\u` escapes so editors never strip them, and the Minecraft icon is an inline vector SVG (`minecraft-grass.svg`) painted via GTK CSS `background-image`.
+- **Isolated from GTK & live reload.** The stylesheet starts with `* { all: unset; }`, `SUPER + N` sends `SIGUSR1` to hide/show the bar, `wallpaper` sends `SIGUSR2` to reload matugen accents, and Stylix's Waybar target stays off. Waybar and eww both run as systemd user services.
 
 ## 🔍 Launcher — Vicinae
 
@@ -301,7 +365,7 @@ The bar's `ES`/`EN` island switches the keyboard and the system language togethe
 
 - **Keyboard:** Hyprland's `kb_layout` becomes `us` or `es`, one layout rather than `es,us` and an index, so every keyboard follows it, including ones that appear later (Vicinae's virtual keyboard, the Bluetooth keyboard reconnecting). Hyprland runs `system-language apply` on every start and reload, since a reload brings back the config's `es`.
 - **Apps:** `LANG` and `LC_TIME` are set in Hyprland, systemd and D-Bus, and Vicinae is restarted, so apps opened afterwards start in the new language. Open ones keep theirs until they are reopened.
-- **My own texts:** the choice is written to `$XDG_RUNTIME_DIR/system-language`, and everything I wrote in Spanish reads it: the bar's clock and notification tooltips, the music popup, the `SUPER + H` cheatsheet (descriptions, key names, search field), the lock screen (date, "Password", "Wrong password") and fastfetch's labels.
+- **My own texts:** the choice is written to `$XDG_RUNTIME_DIR/system-language`, and everything I wrote in Spanish reads it: the bar's clock and temperature tooltips, the wallpaper picker's category bar and hints, the media/LEDs/Bluetooth/audio popups, screen recording notifications, the `SUPER + H` cheatsheet (descriptions, key names, search field), the lock screen (date, "Password", "Wrong password") and fastfetch's labels.
 - **Every login starts in Spanish**, since that file lives in the runtime directory. The login screen comes before any session, so it stays in Spanish.
 
 ## 🔒 Lock screen — hyprlock
