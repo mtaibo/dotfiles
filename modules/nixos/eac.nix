@@ -7,11 +7,18 @@
 # signed open NVIDIA modules through Fedora's Microsoft-signed shim and GRUB,
 # leaving our normal Lanzaboote and Windows 11 entries untouched.
 #
+# Shared by desktop and laptop. Locally built kernel modules (the desktop's
+# it87, the laptop's acer-wmi) are unsigned, so eacnix leaves them out of the
+# eac boot; host-specific fallbacks live next to those modules.
+#
+# Needs Secure Boot on in the firmware (with Microsoft's keys enrolled next to
+# ours), TPM 2.0 and VT-d.
+#
 # First-time MOK enrollment (once):
 #   sudo eacnix-enroll-mok
 #   sudo eac-reboot          # confirm "Enroll MOK" in MokManager
 #   sudo eacnix-check        # verify every EAC v2 requirement on the eac boot
-{ lib, pkgs, inputs, ... }:
+{ config, lib, pkgs, inputs, ... }:
 let
   # From unstable: >= 2.22.4 (25.11 ships 2.20.1).
   heroic = inputs.nixpkgs-unstable.legacyPackages.${pkgs.stdenv.hostPlatform.system}.heroic;
@@ -44,20 +51,16 @@ in {
   eacnix = {
     enable = true;
     vendor = "bazzite";
-    nvidia.enable = true;
+    # Only where NixOS installs NVIDIA's driver (the laptop's gpu.nix is optional).
+    nvidia.enable = lib.elem "nvidia" config.services.xserver.videoDrivers;
     boot.addToBootOrder = true;
   };
 
   specialisation.eac.configuration = {
-    hardware.nvidia.package = lib.mkOverride 40 bazziteNvidia;
+    hardware.nvidia.package = lib.mkIf config.eacnix.nvidia.enable (lib.mkOverride 40 bazziteNvidia);
     # EAC Linux v2 checks for `sysctl.kernel.kexec_load_disabled=1` on the
     # measured kernel cmdline at boot (not only via runtime sysctl).
     boot.kernelParams = [ "sysctl.kernel.kexec_load_disabled=1" ];
-    # Bazzite's in-tree it87 lacks the frankcrawford/it87 #96 fix for the
-    # Gigabyte B760M IT8689E: taking manual PWM stops the radiator and front
-    # fans (0 RPM). Let the BIOS Smart Fan 6 curve drive the fans on eac boot.
-    boot.blacklistedKernelModules = [ "it87" ];
-    systemd.services.fan-curve.enable = lib.mkForce false;
   };
 
   # Heroic Games Launcher for Epic Games / Fortnite via Proton, plus AppImage
@@ -67,7 +70,24 @@ in {
   # `flatpak-session-helper` (from services.flatpak) or a running Steam client
   # to run its host service installer, and a Polkit auth agent (hyprpolkitagent)
   # so `pkexec` can prompt for root privileges on Hyprland.
-  environment.systemPackages = [ heroic ];
+  # With PRIME offload (laptop) everything runs on the Intel GPU unless asked:
+  # Heroic, and the games it starts, always run on the NVIDIA card.
+  environment.systemPackages = [
+    (if config.hardware.nvidia.prime.offload.enable then
+      pkgs.symlinkJoin {
+        name = "heroic-nvidia-${heroic.version}";
+        paths = [ heroic ];
+        nativeBuildInputs = [ pkgs.makeWrapper ];
+        postBuild = ''
+          wrapProgram $out/bin/heroic \
+            --set __NV_PRIME_RENDER_OFFLOAD 1 \
+            --set __NV_PRIME_RENDER_OFFLOAD_PROVIDER NVIDIA-G0 \
+            --set __GLX_VENDOR_LIBRARY_NAME nvidia \
+            --set __VK_LAYER_NV_optimus NVIDIA_only
+        '';
+      }
+    else heroic)
+  ];
   services.flatpak.enable = true;
   systemd.packages = [ pkgs.hyprpolkitagent ];
   systemd.user.services.hyprpolkitagent.wantedBy = [ "graphical-session.target" ];
