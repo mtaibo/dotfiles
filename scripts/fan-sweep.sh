@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Desktop case fans (docs/desktop-cooling.md): steps pwm2–4 from 10 % to 100 %
+# Desktop case fans (brain: projects/dotfiles/desktop-cooling.md): steps pwm2–4 from 10 % to 100 %
 # and back down, a few seconds per step (longer at 100 %, so the fans reach
 # their top speed), and prints the rpm each fan reaches,
 # to see that they follow the PWM. Stops fan-curve while it runs and starts it

@@ -7,7 +7,7 @@ let
   # limits are saved and put back when it ends. Far Cry 5 on the desktop's
   # 13700K sat at its 110 W limit with the package at 90–94 °C. A 4.9 GHz
   # clock cap (what this did before) barely changed that: power is what
-  # heats it (docs/desktop-cooling.md, test 6). Does nothing without RAPL.
+  # heats it (brain: projects/dotfiles/desktop-cooling.md, test 6). Does nothing without RAPL.
   cpuGameCap = pkgs.writeShellApplication {
     name = "cpu-game-cap";
     # gamemoded's PATH only has pkexec: without this, `cat` wasn't found

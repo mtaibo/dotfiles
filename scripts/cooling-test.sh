@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Desktop cooling test (docs/desktop-cooling.md): tells a bad CPU-to-cold-plate
+# Desktop cooling test (brain: projects/dotfiles/desktop-cooling.md): tells a bad CPU-to-cold-plate
 # contact (paste, mounting) apart from a weak liquid loop (pump, radiator).
 #
 #   1. One busy thread for 20 s on five P-cores in turn: per-core hotspots.
