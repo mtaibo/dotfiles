@@ -105,6 +105,15 @@ in {
     prismlauncher
   ];
 
+  # TPCloud's gateway (Caddy on the Pi) signs cloud.local with its own local
+  # CA. Trusting its root (public certificate only, valid until 2036) lets
+  # the brain MCP and anything else reach TPCloud over the LAN when the public
+  # address is unreachable (e.g. ISPs blocking Cloudflare IP ranges). Node
+  # programs like Claude Code ship their own CA list and ignore the system's
+  # unless NODE_EXTRA_CA_CERTS points at it.
+  security.pki.certificateFiles = [ ../../assets/certs/tpcloud-root.crt ];
+  environment.variables.NODE_EXTRA_CA_CERTS = "/etc/ssl/certs/ca-certificates.crt";
+
   # Binaries installed outside Nix (tpcloud's installer puts it here).
   environment.extraInit = ''export PATH="$PATH:/usr/local/bin"'';
 
