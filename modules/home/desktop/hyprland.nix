@@ -133,9 +133,12 @@ in {
       #
       # Proton games have no system tray to dock into, so Wine draws launcher
       # icons (Ubisoft Connect, EA app) in a small untitled floating window;
-      # send it to a special workspace that is never shown. Ubisoft Connect's
-      # own window goes there too: Far Cry needs it running but it logs in by
-      # itself with the Steam ticket (steam.nix's ubisoft-quiet closes it).
+      # send it to a special workspace that is never shown and never let it
+      # take focus. Ubisoft Connect's own windows (including its notification
+      # popup) go there too: Far Cry needs it running but it logs in by
+      # itself with the Steam ticket (steam.nix's ubisoft-quiet closes it),
+      # and suppressing initial/activation focus keeps it from stealing the
+      # keyboard from the game while still allowing manual focus if opened.
       #
       # Games keep rendering on a hidden workspace: otherwise they stall
       # waiting for frames, and after switching back their frame pacing (and
@@ -143,7 +146,10 @@ in {
       windowrule = [
         "opacity 0.99 override, class:^(firefox)$"
         "workspace special:wine-tray silent, class:^(steam_app_[0-9]+)$, initialTitle:^$, floating:1"
-        "workspace special:wine-tray silent, class:^(steam_app_[0-9]+|upc\\.exe)$, title:^(Ubisoft Connect)$"
+        "nofocus, class:^(steam_app_[0-9]+)$, initialTitle:^$, floating:1"
+        "workspace special:wine-tray silent, class:^(steam_app_[0-9]+|upc\\.exe)$, title:^(Ubisoft Connect.*)$"
+        "noinitialfocus, class:^(steam_app_[0-9]+|upc\\.exe)$, title:^(Ubisoft Connect.*)$"
+        "suppressevent activate activatefocus, class:^(steam_app_[0-9]+|upc\\.exe)$, title:^(Ubisoft Connect.*)$"
         "renderunfocused, class:^(steam_app_[0-9]+)$"
       ];
 

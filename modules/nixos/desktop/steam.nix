@@ -40,20 +40,72 @@ let
   # .exe exits and comes back once at launch (it starts Ubisoft Connect,
   # which relaunches it), so it only counts as closed after 30 s gone.
   #
-  # It also refocuses the game once its window shows up: Hyprland gives
-  # it focus, but the keyboard kept going to the hidden Ubisoft Connect
-  # window (Wine's foreground stayed there) until focus left the game and
-  # came back. So it jumps to an empty workspace and back, once per .exe
-  # instance, and only if the game window is the active one.
+  # Keyboard focus fix: Wine's X11 driver defaults to UseTakeFocus=Y
+  # (WM_HINTS.input=False + WM_TAKE_FOCUS). Under Hyprland/XWayland, Wine
+  # often drops WM_TAKE_FOCUS during fullscreen transitions or while the
+  # hidden Ubisoft Connect window is still the prefix's foreground window,
+  # leaving keyboard input dead even though Hyprland shows the game as
+  # active. Setting UseTakeFocus=N in the prefix's user.reg before launch
+  # flips WM_HINTS.input=True so Hyprland calls XSetInputFocus directly
+  # and Wine's FocusIn handler updates its foreground window. As a safety
+  # net, while the game window is active in Hyprland, if X11's actual
+  # XGetInputFocus is still on another PID, push it straight to the game
+  # with xdotool (no workspace bounce).
   ubisoftQuiet = pkgs.writeShellApplication {
     name = "ubisoft-quiet";
     runtimeInputs = [
       pkgs.coreutils
+      pkgs.diffutils
+      pkgs.gawk
       pkgs.procps
       pkgs.jq
+      pkgs.xdotool
       config.programs.hyprland.package
     ];
     text = ''
+      disable_take_focus() {
+        local reg="''${STEAM_COMPAT_DATA_PATH:-}/pfx/user.reg"
+        [ -f "$reg" ] || return 0
+        local tmp
+        tmp=$(mktemp "''${reg}.XXXXXX") || return 0
+        if awk '
+          BEGIN { in_sec = 0; seen_sec = 0; set_val = 0 }
+          /^\[/ {
+            if (in_sec && !set_val) { print "\"UseTakeFocus\"=\"N\""; set_val = 1 }
+            in_sec = ($0 ~ /^\[Software\\\\Wine\\\\X11 Driver\]( |$)/)
+            if (in_sec) seen_sec = 1
+          }
+          in_sec && !set_val && /^[[:space:]]*$/ {
+            print "\"UseTakeFocus\"=\"N\""
+            set_val = 1
+          }
+          in_sec && /^"UseTakeFocus"=/ {
+            print "\"UseTakeFocus\"=\"N\""
+            set_val = 1
+            next
+          }
+          { print }
+          END {
+            if (in_sec && !set_val) print "\"UseTakeFocus\"=\"N\""
+            else if (!seen_sec) {
+              print ""
+              print "[Software\\\\Wine\\\\X11 Driver]"
+              print "\"UseTakeFocus\"=\"N\""
+            }
+          }
+        ' "$reg" > "$tmp"; then
+          if cmp -s "$tmp" "$reg"; then
+            rm -f "$tmp"
+          else
+            mv "$tmp" "$reg"
+          fi
+        else
+          rm -f "$tmp"
+        fi
+      }
+
+      disable_take_focus || true
+
       exe=""
       for a in "$@"; do
         case "$a" in *.exe | *.EXE) exe=$(basename "$a") ;; esac
@@ -63,26 +115,30 @@ let
       if [ -n "$exe" ]; then
         comm=''${exe:0:15}
         running() { pgrep -x "$comm" > /dev/null; }
-        refocused=""
-        refocus() {
+        sync_focus() {
           [ -n "''${HYPRLAND_INSTANCE_SIGNATURE:-}" ] || return 0
-          local gpid win ws addr
-          gpid=$(pgrep -xo "$comm") || return 0
-          [ "$gpid" != "$refocused" ] || return 0
+          [ -n "''${DISPLAY:-}" ] || return 0
+          local win gpid fwin fpid xwin
           win=$(hyprctl activewindow -j 2> /dev/null) || return 0
-          [ "$(jq -r '.pid // empty' <<< "$win")" = "$gpid" ] || return 0
-          sleep 3
-          ws=$(jq -r '.workspace.id' <<< "$win")
-          addr=$(jq -r '.address' <<< "$win")
-          hyprctl dispatch workspace empty > /dev/null || return 0
-          sleep 0.3
-          hyprctl dispatch workspace "$ws" > /dev/null
-          hyprctl dispatch focuswindow "address:$addr" > /dev/null
-          refocused=$gpid
+          gpid=$(jq -r 'if .xwayland and (.pid // 0) > 0 then .pid else empty end' <<< "$win")
+          [ -n "$gpid" ] || return 0
+          case $'\n'"$(pgrep -x "$comm" || true)"$'\n' in
+            *$'\n'"$gpid"$'\n'*) ;;
+            *) return 0 ;;
+          esac
+          fwin=$(xdotool getwindowfocus 2> /dev/null || true)
+          fpid=""
+          if [ -n "$fwin" ]; then
+            fpid=$(xdotool getwindowpid "$fwin" 2> /dev/null || true)
+          fi
+          [ "$fpid" = "$gpid" ] && return 0
+          xwin=$(xdotool search --onlyvisible --pid "$gpid" 2> /dev/null | tail -n 1 || true)
+          [ -n "$xwin" ] || return 0
+          xdotool windowfocus "$xwin" 2> /dev/null || true
         }
         seen=0
         while kill -0 "$pid" 2> /dev/null; do
-          if running; then seen=1; refocus || true
+          if running; then seen=1; sync_focus || true
           elif [ "$seen" = 1 ]; then
             gone=0
             while ! running && [ "$gone" -lt 30 ]; do sleep 1; gone=$((gone + 1)); done
