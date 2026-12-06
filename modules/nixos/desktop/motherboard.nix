@@ -1,4 +1,4 @@
-{ config, pkgs, inputs, ... }:
+{ config, lib, pkgs, inputs, ... }:
 let
   # From unstable: 1.x knows the desktop's Gigabyte RTX 4070 Eagle OC, which
   # 0.9 (stable) doesn't.
@@ -443,5 +443,14 @@ in {
       done
     '';
     serviceConfig.Restart = "always";
+  };
+
+  # On the EAC boot (modules/nixos/eac.nix) our patched it87 isn't loaded
+  # (unsigned) and Bazzite's in-tree one lacks the frankcrawford/it87 #96 fix
+  # for the IT8689E: taking manual PWM stops the radiator and front fans
+  # (0 RPM). Let the BIOS Smart Fan 6 curve drive the fans there instead.
+  specialisation.eac.configuration = {
+    boot.blacklistedKernelModules = [ "it87" ];
+    systemd.services.fan-curve.enable = lib.mkForce false;
   };
 }
