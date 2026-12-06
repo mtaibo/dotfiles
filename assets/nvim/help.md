@@ -534,4 +534,4 @@ Here folds follow the syntax tree (functions, blocks) and everything starts open
 | `Space` (and wait) | Shows every Space shortcut, grouped |
 | `Space s k` | Search every key mapping |
 
-C and Java are formatted on save in one house style; `Space u f` turns that off for a file. Every shortcut of this setup is in [NVIM.md](https://github.com/mtaibo/dotfiles/blob/main/NVIM.md).
+C and Java are formatted on save in one house style; `Space u f` turns that off for a file.

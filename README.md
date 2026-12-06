@@ -40,7 +40,7 @@ My daily laptop. **nix-darwin** + Home Manager on Apple Silicon: Nerd Fonts, Kit
 <td width="33%" valign="top">
 
 ### 🖥️ `desktop`
-My PC. Full **NixOS** with Hyprland on Wayland, themed system-wide by **Stylix** with a glassy, macOS-like look: Waybar on top, hyprlock and dunst to match, a minimal SDDM login screen, Secure Boot through lanzaboote (dual-booting Windows 11), NVIDIA drivers and PipeWire, plus the same Home Manager setup as the laptop. A Windows laptop gets this same system as `laptop`, installed from a USB stick. The full tour of the look is in [RICE.md](RICE.md).
+My PC. Full **NixOS** with Hyprland on Wayland, themed system-wide by **Stylix** with a glassy, macOS-like look: Waybar on top, hyprlock and dunst to match, a minimal SDDM login screen, Secure Boot through lanzaboote (dual-booting Windows 11), NVIDIA drivers and PipeWire, plus the same Home Manager setup as the laptop. A Windows laptop gets this same system as `laptop`, installed from a USB stick.
 
 **NixOS · x86_64**
 
@@ -62,7 +62,7 @@ The Raspberry Pi 5 that hosts [tphome](https://github.com/mtaibo/tphome) and my 
 |---|---|
 | **Shell** | Zsh with autosuggestions and syntax highlighting, Starship prompt, fastfetch on start |
 | **Terminal** | Kitty with SF Mono + ligatures on the Mac, FiraCode Nerd Font (themed by Stylix) on Linux |
-| **Editors** | Neovim on LazyVim, set up as an IDE for C/C++, Java and OCaml (LSP, debugger, tests, VS Code shortcuts), cheat sheet in [NVIM.md](NVIM.md), and VS Code (One Dark Pro, extensions declared in Nix) |
+| **Editors** | Neovim on LazyVim, set up as an IDE for C/C++, Java and OCaml (LSP, debugger, tests, VS Code shortcuts), and VS Code (One Dark Pro, extensions declared in Nix) |
 | **CLI tools** | eza, bat, git, GitHub CLI |
 | **AI** | Claude Code, Antigravity CLI and OpenCode |
 | **Languages** | Node.js, Java 21 + Maven, OCaml + opam |
@@ -89,7 +89,6 @@ dotfiles/
 │   └── nixos/             # Linux system config: workstation.nix (shared), boot, Hyprland, NVIDIA, Stylix
 ├── assets/                # Plain config files and media that Home Manager links into place
 │                          # (zsh, kitty, opencode, Quickshell picker, wallpapers, SDDM theme…)
-├── docs/                  # Write-ups of hardware problems (desktop cooling)
 ├── scripts/               # Pi helpers (SSH keys, Samba, Docker) and the desktop's cooling test
 └── install-rpi.sh         # One-shot bootstrap for a fresh Raspberry Pi
 ```

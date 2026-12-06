@@ -396,7 +396,7 @@ in {
   # Undervolting is locked on BIOS F25 (MSR 0x150 offsets read back 0). A
   # 110 W package limit (long and short term) keeps 8 threads at ~4.7 GHz
   # with the hottest core at ~80 °C, against ~5.0 GHz pinned at 100 °C
-  # (docs/desktop-cooling.md, test 6). While a game runs, steam.nix's
+  # (brain: projects/dotfiles/desktop-cooling.md, test 6). While a game runs, steam.nix's
   # cpu-game-cap leaves /run/cpu-game-cap and the ceiling is 90 W.
   #
   # A fixed limit isn't always enough: Far Cry 5 at 90 W ran at 85–88 °C in
