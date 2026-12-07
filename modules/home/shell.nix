@@ -139,7 +139,8 @@
     shellAliases = {
       update = if pkgs.stdenv.hostPlatform.isDarwin
         then "sudo darwin-rebuild switch --flake ~/Dotfiles#macbook"
-        else "sudo nixos-rebuild switch --flake ~/dotfiles";
+        # On a specialisation boot (NixOS EAC), stay on it.
+        else "sudo nixos-rebuild switch --flake ~/dotfiles $([ -r /etc/specialisation ] && echo --specialisation $(cat /etc/specialisation))";
       close = "curl -s -X POST http://192.168.1.160/api/commands/B0301/down > /dev/null";
       icloud = "cd ~/Library/Mobile\\ Documents/com\\~apple\\~CloudDocs";
       mount-storage = if pkgs.stdenv.hostPlatform.isDarwin
