@@ -6,9 +6,13 @@
     ../../modules/nixos/desktop/motherboard.nix
     ../../modules/nixos/desktop/headset.nix
     ../../modules/nixos/eac.nix
+    ../../modules/nixos/desktop/boot-menu.nix
   ];
 
   networking.hostName = "desktop";
+
+  # "Fortnite" in the boot menu (brain: projects/dotfiles/fortnite-boot-plan.md).
+  dotfiles.eac.menuEntry = true;
 
   # NTFS "Storage" partition on the Windows dual-boot disk (sda1)
   fileSystems."/mnt/shared" = {
