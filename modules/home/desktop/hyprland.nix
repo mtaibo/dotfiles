@@ -142,7 +142,9 @@ in {
       #
       # Games keep rendering on a hidden workspace: otherwise they stall
       # waiting for frames, and after switching back their frame pacing (and
-      # the cursor they draw in menus) lags for a while.
+      # the cursor they draw in menus) lags for a while. Exclude Ubisoft
+      # Connect and untitled Wine tray windows on special:wine-tray: keeping
+      # Ubisoft's hidden Chromium UI rendering burned ~60% CPU, VRAM and RAM.
       windowrule = [
         "opacity 0.99 override, class:^(firefox)$"
         "workspace special:wine-tray silent, class:^(steam_app_[0-9]+)$, initialTitle:^$, floating:1"
@@ -150,7 +152,7 @@ in {
         "workspace special:wine-tray silent, class:^(steam_app_[0-9]+|upc\\.exe)$, title:^(Ubisoft Connect.*)$"
         "noinitialfocus, class:^(steam_app_[0-9]+|upc\\.exe)$, title:^(Ubisoft Connect.*)$"
         "suppressevent activate activatefocus, class:^(steam_app_[0-9]+|upc\\.exe)$, title:^(Ubisoft Connect.*)$"
-        "renderunfocused, class:^(steam_app_[0-9]+)$"
+        "renderunfocused, class:^(steam_app_[0-9]+)$, title:negative:^(Ubisoft Connect.*)?$"
       ];
 
       animations = {
