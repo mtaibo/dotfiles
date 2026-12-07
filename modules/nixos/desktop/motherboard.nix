@@ -403,7 +403,7 @@ in {
   # one session and 94–97 °C after two hours in another (tests 7 and 8),
   # depending on how hard it loads a few cores. So the limit follows
   # the package temperature averaged over ~20 s: down 5 W while it is at
-  # 87 °C or more, up 2 W while it is at 80 °C or less, between 60 W and the
+  # 90 °C or more, up 2 W while it is at 83 °C or less, between 60 W and the
   # ceiling, waiting 15 s after each change. It also rewrites the limit if
   # anything else changes it (resume, firmware, cpu-game-cap's restore).
   systemd.services.cpu-power-limit = {
@@ -427,8 +427,8 @@ in {
         avg=$(( (avg * 3 + $(cat "$c/temp1_input") / 100) / 4 ))
         old=$limit
         if [ "$hold" -gt 0 ]; then hold=$(( hold - 1 ))
-        elif [ "$avg" -ge 870 ] && [ "$limit" -gt 60 ]; then limit=$(( limit - 5 < 60 ? 60 : limit - 5 ))
-        elif [ "$avg" -le 800 ] && [ "$limit" -lt "$ceiling" ]; then limit=$(( limit + 2 ))
+        elif [ "$avg" -ge 900 ] && [ "$limit" -gt 60 ]; then limit=$(( limit - 5 < 60 ? 60 : limit - 5 ))
+        elif [ "$avg" -le 830 ] && [ "$limit" -lt "$ceiling" ]; then limit=$(( limit + 2 ))
         fi
         if [ "$limit" -gt "$ceiling" ]; then limit=$ceiling; fi
         if [ "$limit" != "$old" ]; then
