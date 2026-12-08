@@ -192,6 +192,48 @@ let
     categories = [ "Game" ];
   };
 
+  # Accounts that share the Fortnite install: the ones sharing the Steam
+  # library (steam.nix), name to UID.
+  shareUsers = config.dotfiles.steam.users;
+
+  # Once per machine, as root (`sudo fortnite-share`): moves an install made
+  # before the shared one (an account's own ~/games/heroic/Fortnite) into
+  # /srv/heroic/Fortnite and mounts it for every account. A move, not a copy,
+  # when /home and /srv are on the same filesystem. Safe to run again.
+  fortniteShare = pkgs.writeShellApplication {
+    name = "fortnite-share";
+    runtimeInputs = with pkgs; [ coreutils findutils util-linux systemd ];
+    text = ''
+      [ "$(id -u)" = 0 ] || { echo "fortnite-share: run it with sudo" >&2; exit 1; }
+      dst=/srv/heroic/Fortnite
+      mkdir -p "$dst"
+      chmod 700 /srv/heroic
+      if [ -n "$(ls -A "$dst")" ]; then
+        echo "fortnite-share: $dst already holds the game"
+      else
+        for name in ${lib.escapeShellArgs (lib.attrNames shareUsers)}; do
+          src=/home/$name/games/heroic/Fortnite
+          unit=$(systemd-escape -p --suffix=mount "$src")
+          # The shared (still empty) mount would hide the old files.
+          systemctl stop "$unit" 2>/dev/null || true
+          if [ -d "$src" ] && [ -n "$(ls -A "$src")" ]; then
+            echo "fortnite-share: moving $src to $dst"
+            find "$src" -mindepth 1 -maxdepth 1 -exec mv -t "$dst" {} +
+            chown -R root:root "$dst"
+            break
+          fi
+        done
+      fi
+      for name in ${lib.escapeShellArgs (lib.attrNames shareUsers)}; do
+        for d in games games/heroic games/heroic/prefixes games/heroic/Fortnite; do
+          [ -d "/home/$name/$d" ] || install -d -o "$name" -g users "/home/$name/$d"
+        done
+        systemctl start "$(systemd-escape -p --suffix=mount "/home/$name/games/heroic/Fortnite")"
+      done
+      echo "fortnite-share: done; the game is at ~/games/heroic/Fortnite for every account"
+    '';
+  };
+
   # Icon "fortnite" (launcher, notifications and the Waybar island in
   # waybar.nix): the game's own icon, the largest one inside the installed
   # FortniteLauncher.exe, copied to the user's hicolor theme. It isn't kept
@@ -289,7 +331,7 @@ in {
     # so `pkexec` can prompt for root privileges on Hyprland.
     # With PRIME offload (laptop) everything runs on the Intel GPU unless asked:
     # Heroic, and the games it starts, always run on the NVIDIA card.
-    environment.systemPackages = [ heroicApp fortnite fortniteDesktop ];
+    environment.systemPackages = [ heroicApp fortnite fortniteDesktop fortniteShare ];
 
     systemd.user.services.fortnite-icon = {
       description = "Copy Fortnite's icon from the installed game";
@@ -355,7 +397,27 @@ in {
     systemd.tmpfiles.rules = [
       "d /usr/lib/systemd/system 0755 root root -"
       "d /usr/libexec 0755 root root -"
-    ];
+      # The shared Fortnite install (below).
+      "d /srv/heroic 0700 root root -"
+      "d /srv/heroic/Fortnite 0755 root root -"
+    ] ++ lib.concatMap (name: [
+      # ~/games itself comes from steam.nix.
+      "d /home/${name}/games/heroic 0755 ${name} users -"
+      "d /home/${name}/games/heroic/prefixes 0755 ${name} users -"
+    ]) (lib.attrNames shareUsers);
+
+    # One Fortnite install for every account, like the Steam library
+    # (steam.nix): the files live once in /srv/heroic/Fortnite and each
+    # account sees them at ~/games/heroic/Fortnite through an idmapped bind
+    # mount, owned by itself, so either one's Heroic can update the game.
+    # Epic login, Heroic settings and the Wine prefix
+    # (~/games/heroic/prefixes/Fortnite) stay per account: the second account
+    # imports the game in Heroic from ~/games/heroic/Fortnite.
+    fileSystems = lib.mapAttrs' (name: uid: lib.nameValuePair "/home/${name}/games/heroic/Fortnite" {
+      device = "/srv/heroic/Fortnite";
+      fsType = "none";
+      options = [ "bind" "X-mount.idmap=u:0:${toString uid}:1 g:0:100:1" "nofail" ];
+    }) shareUsers;
     systemd.generators.usr-lib-systemd-units = pkgs.writeShellScript "usr-lib-systemd-units" ''
       set -eu
       src=/usr/lib/systemd/system
