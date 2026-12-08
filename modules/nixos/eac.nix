@@ -110,6 +110,9 @@ let
                 ([(.Fortnite.enviromentOptions // [])[] | select(.key as $k | $keys | index($k) | not)] + $want)
           ' "$games" > "$tmp"; then mv "$tmp" "$games"; else rm -f "$tmp"; fi
         fi
+        # Started by fortnite-autostart, PATH is only systemd's minimal one,
+        # and Heroic looks up host tools (gamemoderun, mangohud...) on it.
+        export PATH="/run/wrappers/bin:/etc/profiles/per-user/$USER/bin:/run/current-system/sw/bin:$PATH"
         exec heroic "heroic://launch?appName=Fortnite&runner=legendary"
       fi
 
