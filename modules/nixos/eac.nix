@@ -108,6 +108,9 @@ let
         # - MangoHud (overlay hidden, Shift_R+F12 shows it) logs every
         #   frame time to ~/games/mangohud-logs to measure average and 1 %
         #   low FPS, e.g. before and after the dual-channel RAM upgrade.
+        # - GameMode on for every account: on the laptop its start/end hooks
+        #   switch Acer's performance profile, which lifts the GPU past 80 W;
+        #   a second account's Heroic starts with it off. Verbose logs off.
         logs="$HOME/games/mangohud-logs"
         mkdir -p "$logs"
         if [ -f "$games" ] && ! pgrep -if heroic >/dev/null; then
@@ -121,6 +124,8 @@ let
             | .Fortnite.wrapperOptions =
                 ([(.Fortnite.wrapperOptions // [])[] | select(.exe != "taskset")] + [{ exe: "taskset", args: "-c 0-15" }])
             | .Fortnite.showMangohud = true
+            | .Fortnite.useGameMode = true
+            | .Fortnite.verboseLogs = false
           ' "$games" > "$tmp"; then mv "$tmp" "$games"; else rm -f "$tmp"; fi
         fi
         # Heroic stays out of sight: no tray icon, no window when a heroic://
