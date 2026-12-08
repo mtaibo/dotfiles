@@ -93,7 +93,7 @@ let
   # Rebooting from NixOS EAC goes back to the normal boot by itself.
   fortnite = pkgs.writeShellApplication {
     name = "fortnite";
-    runtimeInputs = with pkgs; [ coreutils jq procps zenity systemd heroicApp ];
+    runtimeInputs = with pkgs; [ coreutils jq procps zenity systemd libnotify heroicApp ];
     text = ''
       pending="''${XDG_STATE_HOME:-$HOME/.local/state}/fortnite-pending"
       games="''${XDG_CONFIG_HOME:-$HOME/.config}/heroic/GamesConfig/Fortnite.json"
@@ -123,10 +123,43 @@ let
             | .Fortnite.showMangohud = true
           ' "$games" > "$tmp"; then mv "$tmp" "$games"; else rm -f "$tmp"; fi
         fi
+        # Heroic stays out of sight: no tray icon, no window when a heroic://
+        # link launches a game.
+        store="''${XDG_CONFIG_HOME:-$HOME/.config}/heroic/store/config.json"
+        if [ -f "$store" ] && ! pgrep -if heroic >/dev/null; then
+          tmp=$(mktemp)
+          if jq '.settings.noTrayIcon = true | .settings.hideWindowOnProtocolLaunch = true' \
+            "$store" > "$tmp"; then mv "$tmp" "$store"; else rm -f "$tmp"; fi
+        fi
         # Started by fortnite-autostart, PATH is only systemd's minimal one,
         # and Heroic looks up host tools (gamemoderun, mangohud...) on it.
         export PATH="/run/wrappers/bin:/etc/profiles/per-user/$USER/bin:/run/current-system/sw/bin:$PATH"
-        exec heroic "heroic://launch?appName=Fortnite&runner=legendary"
+
+        game=FortniteClient-Win64-Shipping
+        if pgrep -f "$game" >/dev/null; then
+          hyprctl dispatch focuswindow class:steam_app_0 >/dev/null || true
+          exit 0
+        fi
+        heroic "heroic://launch?appName=Fortnite&runner=legendary" >/dev/null 2>&1 &
+
+        # If the game hasn't started after 3 minutes, Heroic is waiting on
+        # something only its window shows (an update, signing in...): open
+        # it normally, and leave it to the player.
+        for _ in $(seq 180); do
+          pgrep -f "$game" >/dev/null && break
+          sleep 1
+        done
+        if ! pgrep -f "$game" >/dev/null; then
+          notify-send -i fortnite Fortnite "The game didn't start, opening Heroic"
+          pkill -f share/heroic/resources/app.asar || true
+          sleep 3
+          exec heroic
+        fi
+
+        # Once the game closes, quit the hidden Heroic too.
+        while pgrep -f "$game" >/dev/null; do sleep 5; done
+        pkill -f share/heroic/resources/app.asar || true
+        exit 0
       fi
 
       if [ "''${1:-}" != --yes ]; then
@@ -155,9 +188,25 @@ let
     desktopName = "Fortnite";
     comment = "Reboot into NixOS EAC if needed and play Fortnite";
     exec = "fortnite";
-    icon = "heroic";
+    icon = "fortnite";
     categories = [ "Game" ];
   };
+
+  # Icon "fortnite" (launcher, notifications and the Waybar island in
+  # waybar.nix): a bold slanted F, white to lavender to sky blue.
+  fortniteIcon = pkgs.writeTextDir "share/icons/hicolor/scalable/apps/fortnite.svg" ''
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+      <defs>
+        <linearGradient id="f" x1="0" y1="0" x2="0.35" y2="1">
+          <stop offset="0" stop-color="#fbf9ff"/>
+          <stop offset="0.55" stop-color="#c3b4ff"/>
+          <stop offset="1" stop-color="#7cd2ff"/>
+        </linearGradient>
+      </defs>
+      <polygon points="6.2,2.4 19.4,2.4 18.6,6.9 11.7,6.9 11.4,10.1 17.0,10.1 16.3,14.3 11.1,14.3 10.6,21.6 5.0,21.6"
+        fill="url(#f)" stroke="#241a52" stroke-width="0.9" stroke-linejoin="round"/>
+    </svg>
+  '';
 in {
   imports = [ inputs.eacnix.nixosModules.default ];
 
@@ -227,7 +276,7 @@ in {
     # so `pkexec` can prompt for root privileges on Hyprland.
     # With PRIME offload (laptop) everything runs on the Intel GPU unless asked:
     # Heroic, and the games it starts, always run on the NVIDIA card.
-    environment.systemPackages = [ heroicApp fortnite fortniteDesktop ];
+    environment.systemPackages = [ heroicApp fortnite fortniteDesktop fortniteIcon ];
 
     # Started straight from systemd-boot, the eac path fails EAC ("This
     # game only recognizes the Secure Boot keys of supported Linux
