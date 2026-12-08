@@ -22,6 +22,10 @@ let
     </svg>
   '';
 
+  # Fortnite island, only where eac.nix installs `fortnite` and its icon.
+  hasFortnite = osConfig != null && (osConfig.eacnix.enable or false);
+  fortniteIconFile = "/run/current-system/sw/share/icons/hicolor/scalable/apps/fortnite.svg";
+
   # The player island: title and artist (40 characters at most) with a note,
   # or a pause icon when paused; YouTube videos show a Play/Pause icon and
   # "YouTube Video" (full title stays in the tooltip and popup); nothing
@@ -280,10 +284,19 @@ in {
         on-click-right = "playerctl next";
       };
 
-      # Minecraft and tray apps (Steam, Cider…) share one glass pill.
+      # Minecraft, Fortnite and tray apps (Steam, Cider…) share one glass pill.
       "group/games" = {
         orientation = "horizontal";
-        modules = [ "custom/minecraft" "tray" ];
+        modules = [ "custom/minecraft" ] ++ lib.optional hasFortnite "custom/fortnite" ++ [ "tray" ];
+      };
+
+      # Fortnite (eac.nix): on the normal boot it asks and reboots into NixOS
+      # EAC, which opens the game after logging in; on NixOS EAC it opens the
+      # game straight away, with Heroic hidden. The icon is painted via CSS.
+      "custom/fortnite" = {
+        format = " ";
+        tooltip-format = "Fortnite";
+        on-click = "hyprctl dispatch exec fortnite";
       };
 
       # Minecraft: a click opens the menu (see minecraftMenu above). Waybar
@@ -427,6 +440,22 @@ in {
       }
 
       #games #custom-minecraft:hover {
+        background-color: rgba(255, 255, 255, 0.14);
+      }
+
+      #games #custom-fortnite {
+        min-width: 20px;
+        min-height: 20px;
+        padding: 5px 7px;
+        border-radius: 999px;
+        background-image: url("file://${fortniteIconFile}");
+        background-repeat: no-repeat;
+        background-position: center;
+        background-size: 19px 19px;
+        transition: background-color 140ms ease;
+      }
+
+      #games #custom-fortnite:hover {
         background-color: rgba(255, 255, 255, 0.14);
       }
 
