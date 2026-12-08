@@ -712,6 +712,35 @@ in {
       # And OCaml.
       "nvim/after/ftplugin/ocaml.lua".text = cIndent;
 
+      # Where clangd's compile_commands.json for a make project lives: out of
+      # the project, in Neovim's cache, so neither it nor the index clangd
+      # keeps next to it (.cache/clangd/) shows up in the repo.
+      "nvim/lua/config/clangd_db.lua".text = ''
+        local M = {}
+
+        M.makefiles = { "GNUmakefile", "makefile", "Makefile" }
+
+        -- The folder for a project root: its path mirrored under the cache.
+        function M.dir(root)
+          return vim.fn.stdpath("cache") .. "/clangd" .. root
+        end
+
+        -- A make project's root (none for CMake, which writes its own).
+        function M.make_root(path)
+          local root = vim.fs.root(path, M.makefiles)
+          if root and not vim.uv.fs_stat(root .. "/CMakeLists.txt") then return root end
+        end
+
+        -- Whether clangd has a compilation database for this file.
+        function M.has(file)
+          if vim.fs.root(file, "compile_commands.json") then return true end
+          local root = M.make_root(file)
+          return root ~= nil and vim.uv.fs_stat(M.dir(root) .. "/compile_commands.json") ~= nil
+        end
+
+        return M
+      '';
+
       # gd and gn (keys in plugins/nix.lua): a function's definition and its
       # uses, for the function under the cursor or, anywhere else in a body,
       # the function the cursor is inside.
@@ -766,7 +795,7 @@ in {
         local function open_mentions(client, node)
           if client.name ~= "clangd" then return end
           local file = vim.api.nvim_buf_get_name(0)
-          if vim.fs.root(file, "compile_commands.json") then return end
+          if require("config.clangd_db").has(file) then return end
           local root = vim.fs.root(file, { "GNUmakefile", "makefile", "Makefile", "CMakeLists.txt" })
             or vim.fs.dirname(file)
           local name = vim.treesitter.get_node_text(node, 0)
@@ -883,7 +912,17 @@ in {
           {
             "neovim/nvim-lspconfig",
             opts = function(_, opts)
-              opts.servers.clangd = vim.tbl_extend("force", opts.servers.clangd or {}, { mason = false })
+              local db = require("config.clangd_db")
+              opts.servers.clangd = vim.tbl_extend("force", opts.servers.clangd or {}, {
+                mason = false,
+                -- A make project's database is in the cache (config/clangd_db.lua).
+                before_init = function(params, config)
+                  local root = config.root_dir and db.make_root(config.root_dir .. "/x")
+                  if root ~= config.root_dir then return end
+                  params.initializationOptions = vim.tbl_extend("force",
+                    params.initializationOptions or {}, { compilationDatabasePath = db.dir(root) })
+                end,
+              })
               opts.servers.jdtls = vim.tbl_extend("force", opts.servers.jdtls or {}, { mason = false })
               opts.servers.ocamllsp = vim.tbl_extend("force", opts.servers.ocamllsp or {}, { mason = false })
               -- No inlay hints in C or Java: the parameter names the servers
@@ -900,7 +939,7 @@ in {
                   local client = vim.lsp.get_client_by_id(ev.data.client_id)
                   local file = vim.api.nvim_buf_get_name(ev.buf)
                   if not client or client.name ~= "clangd" or not file:match("%.h$")
-                    or vim.fs.root(file, "compile_commands.json") then return end
+                    or db.has(file) then return end
                   client:notify("workspace/didChangeConfiguration", { settings = {
                     compilationDatabaseChanges = { [file] = {
                       workingDirectory = vim.fs.dirname(file),
@@ -911,7 +950,8 @@ in {
               })
               -- Projects built with make: compile_commands.json from the
               -- Makefile (compiledb -n, a dry run that builds nothing), so
-              -- clangd gets the same -I and -D flags as the compiler. Made
+              -- clangd gets the same -I and -D flags as the compiler. Written
+              -- to the cache, not the project (config/clangd_db.lua). Made
               -- again whenever the Makefile is newer, then clangd restarts to
               -- read it. CMake projects write their own.
               local making = {}
@@ -919,17 +959,18 @@ in {
                 callback = function(ev)
                   local client = vim.lsp.get_client_by_id(ev.data.client_id)
                   if not client or client.name ~= "clangd" then return end
-                  local names = { "Makefile", "makefile", "GNUmakefile" }
-                  local dir = vim.fs.root(ev.buf, names)
-                  if not dir or making[dir] or vim.uv.fs_stat(dir .. "/CMakeLists.txt") then return end
+                  local dir = db.make_root(vim.api.nvim_buf_get_name(ev.buf))
+                  if not dir or making[dir] then return end
                   local mk
-                  for _, n in ipairs(names) do
+                  for _, n in ipairs(db.makefiles) do
                     mk = mk or vim.uv.fs_stat(dir .. "/" .. n)
                   end
-                  local db = vim.uv.fs_stat(dir .. "/compile_commands.json")
-                  if db and db.mtime.sec >= mk.mtime.sec then return end
+                  local out = db.dir(dir) .. "/compile_commands.json"
+                  local cur = vim.uv.fs_stat(out)
+                  if cur and cur.mtime.sec >= mk.mtime.sec then return end
                   making[dir] = true
-                  vim.system({ "compiledb", "-n", "make" }, { cwd = dir }, function(res)
+                  vim.fn.mkdir(db.dir(dir), "p")
+                  vim.system({ "compiledb", "-n", "-f", "-o", out, "make" }, { cwd = dir }, function(res)
                     vim.schedule(function()
                       making[dir] = nil
                       if res.code ~= 0 then

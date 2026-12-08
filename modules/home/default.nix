@@ -14,9 +14,6 @@
   home.stateVersion = "25.11";
   programs.git = {
     enable = true;
-    # clangd's: the compile_commands.json Neovim makes from each project's
-    # Makefile, and the index clangd keeps next to it.
-    ignores = [ "compile_commands.json" ".cache/clangd/" ];
     settings = {
       user.name = "Miguel Taibo";
       user.email = "dev@migueltaibo.com";
