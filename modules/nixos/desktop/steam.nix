@@ -165,7 +165,7 @@ in {
     description = "Accounts (name to UID) that share the Steam library.";
   };
 
-  # gamemoded runs each custom script through `/bin/sh -c`, so a host can
+  # Each list becomes one gamemode hook script, so a host can
   # chain its own commands after the power cap (the laptop's performance
   # profile, hosts/laptop/performance.nix).
   options.dotfiles.gamemode = {
@@ -218,9 +218,14 @@ in {
     programs.gamemode = {
       enable = true;
       settings.general.renice = 10;
+      # One script per hook: gamemode cuts long ini lines short, and the
+      # chained store paths got the laptop's `powerprofilesctl` cut in half
+      # (exit 127, the performance profile never applied).
       settings.custom = {
-        start = lib.concatStringsSep "; " ([ "${cap} on" ] ++ config.dotfiles.gamemode.start);
-        end = lib.concatStringsSep "; " ([ "${cap} off" ] ++ config.dotfiles.gamemode.end);
+        start = toString (pkgs.writeShellScript "gamemode-start"
+          (lib.concatLines ([ "${cap} on" ] ++ config.dotfiles.gamemode.start)));
+        end = toString (pkgs.writeShellScript "gamemode-end"
+          (lib.concatLines ([ "${cap} off" ] ++ config.dotfiles.gamemode.end)));
       };
     };
     # gamemoded runs as the player, so the cap goes through sudo.
