@@ -6,7 +6,7 @@
 let
   optionalFile = f: lib.optional (builtins.pathExists f) f;
 in {
-  imports = [ ../../modules/nixos/workstation.nix ../../modules/nixos/eac.nix ./acer-turbo.nix ./performance.nix ./external-monitor.nix ./windows-boot.nix ]
+  imports = [ ../../modules/nixos/workstation.nix ../../modules/nixos/eac.nix ./acer-turbo.nix ./performance.nix ./external-monitor.nix ./windows-boot.nix ./headset.nix ]
     ++ optionalFile ./hardware-configuration.nix
     ++ optionalFile ./windows.nix
     ++ optionalFile ./gpu.nix;

@@ -24,41 +24,12 @@
     }];
   };
 
-  # RNNoise cleans the mic (keyboard, fans, room) into a new source, "HyperX
-  # Mic (RNNoise)", that games and Discord record from. The capture side is
-  # passive, so the real mic only opens while something records.
-  services.pipewire.extraConfig.pipewire."60-hyperx-rnnoise" = {
-    "context.modules" = [{
-      name = "libpipewire-module-filter-chain";
-      args = {
-        "node.description" = "HyperX Mic (RNNoise)";
-        "media.name" = "HyperX Mic (RNNoise)";
-        "filter.graph".nodes = [{
-          type = "ladspa";
-          name = "rnnoise";
-          plugin = "${pkgs.rnnoise-plugin}/lib/ladspa/librnnoise_ladspa.so";
-          label = "noise_suppressor_mono";
-          control = {
-            # Below this voice probability the frame is muted.
-            "VAD Threshold (%)" = 50.0;
-            # Keeps the ends of words.
-            "VAD Grace Period (ms)" = 200;
-            "Retroactive VAD Grace (ms)" = 0;
-          };
-        }];
-        "audio.rate" = 48000;
-        "audio.position" = [ "MONO" ];
-        "capture.props" = {
-          "node.name" = "capture.hyperx_rnnoise";
-          "node.passive" = true;
-          "target.object" = "alsa_input.usb-Kingston_HyperX_Cloud_Stinger_Wireless-00.mono-fallback";
-        };
-        "playback.props" = {
-          "node.name" = "hyperx_rnnoise";
-          "media.class" = "Audio/Source";
-          "priority.session" = 3000;
-        };
-      };
-    }];
+  # The shared mic chain (modules/nixos/mic-filter.nix): games and Discord
+  # record from "HyperX Mic (filtered)".
+  services.pipewire.extraConfig.pipewire."60-hyperx-mic-filter" = import ../mic-filter.nix {
+    inherit pkgs;
+    name = "hyperx_mic_filter";
+    description = "HyperX Mic (filtered)";
+    target = "alsa_input.usb-Kingston_HyperX_Cloud_Stinger_Wireless-00.mono-fallback";
   };
 }
