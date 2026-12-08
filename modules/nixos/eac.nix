@@ -193,20 +193,33 @@ let
   };
 
   # Icon "fortnite" (launcher, notifications and the Waybar island in
-  # waybar.nix): a bold slanted F, white to lavender to sky blue.
-  fortniteIcon = pkgs.writeTextDir "share/icons/hicolor/scalable/apps/fortnite.svg" ''
-    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
-      <defs>
-        <linearGradient id="f" x1="0" y1="0" x2="0.35" y2="1">
-          <stop offset="0" stop-color="#fbf9ff"/>
-          <stop offset="0.55" stop-color="#c3b4ff"/>
-          <stop offset="1" stop-color="#7cd2ff"/>
-        </linearGradient>
-      </defs>
-      <polygon points="6.2,2.4 19.4,2.4 18.6,6.9 11.7,6.9 11.4,10.1 17.0,10.1 16.3,14.3 11.1,14.3 10.6,21.6 5.0,21.6"
-        fill="url(#f)" stroke="#241a52" stroke-width="0.9" stroke-linejoin="round"/>
-    </svg>
-  '';
+  # waybar.nix): the game's own icon, the largest one inside the installed
+  # FortniteLauncher.exe, copied to the user's hicolor theme. It isn't kept
+  # in the repo; it's taken from the install, again after game updates.
+  fortniteIcon = pkgs.writeShellApplication {
+    name = "fortnite-icon";
+    runtimeInputs = with pkgs; [ coreutils gnugrep gnused jq icoutils procps ];
+    text = ''
+      installed="''${XDG_CONFIG_HOME:-$HOME/.config}/heroic/legendaryConfig/legendary/installed.json"
+      dir=$(jq -r '.Fortnite.install_path // empty' "$installed" 2>/dev/null || true)
+      exe="''${dir:-$HOME/games/heroic/Fortnite}/FortniteGame/Binaries/Win64/FortniteLauncher.exe"
+      icon="''${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/256x256/apps/fortnite.png"
+      [ -f "$exe" ] || exit 0
+      [ "$exe" -nt "$icon" ] || exit 0
+      # The biggest icon resource is the 256 px PNG.
+      name=$(wrestool -l -t 3 "$exe" | sed -n 's/.*--name=\([0-9]*\).*size=\([0-9]*\).*/\2 \1/p' | sort -n | tail -1 | cut -d' ' -f2)
+      [ -n "$name" ] || exit 0
+      mkdir -p "$(dirname "$icon")"
+      tmp=$(mktemp)
+      wrestool -x --raw -t 3 -n "$name" "$exe" > "$tmp"
+      if [ "$(head -c 4 "$tmp" | tail -c 3)" = PNG ]; then
+        mv "$tmp" "$icon"
+        pkill -USR2 -x .waybar-wrapped || pkill -USR2 -x waybar || true
+      else
+        rm -f "$tmp"
+      fi
+    '';
+  };
 in {
   imports = [ inputs.eacnix.nixosModules.default ];
 
@@ -276,7 +289,17 @@ in {
     # so `pkexec` can prompt for root privileges on Hyprland.
     # With PRIME offload (laptop) everything runs on the Intel GPU unless asked:
     # Heroic, and the games it starts, always run on the NVIDIA card.
-    environment.systemPackages = [ heroicApp fortnite fortniteDesktop fortniteIcon ];
+    environment.systemPackages = [ heroicApp fortnite fortniteDesktop ];
+
+    systemd.user.services.fortnite-icon = {
+      description = "Copy Fortnite's icon from the installed game";
+      wantedBy = [ "graphical-session.target" ];
+      after = [ "graphical-session.target" ];
+      serviceConfig = {
+        Type = "oneshot";
+        ExecStart = "${fortniteIcon}/bin/fortnite-icon";
+      };
+    };
 
     # Started straight from systemd-boot, the eac path fails EAC ("This
     # game only recognizes the Secure Boot keys of supported Linux

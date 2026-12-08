@@ -24,7 +24,8 @@ let
 
   # Fortnite island, only where eac.nix installs `fortnite` and its icon.
   hasFortnite = osConfig != null && (osConfig.eacnix.enable or false);
-  fortniteIconFile = "/run/current-system/sw/share/icons/hicolor/scalable/apps/fortnite.svg";
+  # The game's own icon, copied from the install by `fortnite-icon` (eac.nix).
+  fortniteIconFile = "${config.xdg.dataHome}/icons/hicolor/256x256/apps/fortnite.png";
 
   # The player island: title and artist (40 characters at most) with a note,
   # or a pause icon when paused; YouTube videos show a Play/Pause icon and
@@ -427,6 +428,9 @@ in {
         padding: 5px 8px;
       }
 
+      /* No hover highlight in the games pill: Minecraft's and the tray apps'
+         menus are GTK popups, and closing one by clicking elsewhere never
+         tells the bar the pointer left, so the highlight stayed on. */
       #games #custom-minecraft {
         min-width: 20px;
         min-height: 20px;
@@ -436,11 +440,6 @@ in {
         background-repeat: no-repeat;
         background-position: center;
         background-size: 19px 19px;
-        transition: background-color 140ms ease;
-      }
-
-      #games #custom-minecraft:hover {
-        background-color: rgba(255, 255, 255, 0.14);
       }
 
       #games #custom-fortnite {
@@ -452,11 +451,6 @@ in {
         background-repeat: no-repeat;
         background-position: center;
         background-size: 19px 19px;
-        transition: background-color 140ms ease;
-      }
-
-      #games #custom-fortnite:hover {
-        background-color: rgba(255, 255, 255, 0.14);
       }
 
       #games #tray {
@@ -466,11 +460,6 @@ in {
       #games #tray > * {
         padding: 5px 6px;
         border-radius: 999px;
-        transition: background 140ms ease;
-      }
-
-      #games #tray > *:hover {
-        background: rgba(255, 255, 255, 0.14);
       }
 
       #custom-leds:hover,
