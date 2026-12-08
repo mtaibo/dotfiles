@@ -10,8 +10,17 @@
     }];
   };
 
-  # Every time the receiver is plugged in (and at boot).
+  # Every time the receiver is plugged in (and at boot). The mic comes in very
+  # quiet at the receiver's default gain (64 of 70), so it goes to the top.
   services.udev.extraRules = ''
-    ACTION=="add", SUBSYSTEM=="sound", KERNEL=="controlC*", ATTRS{idVendor}=="0951", ATTRS{idProduct}=="16da", RUN+="${pkgs.alsa-utils}/bin/amixer -c %n cset name='PCM Playback Volume' 100%%"
+    ACTION=="add", SUBSYSTEM=="sound", KERNEL=="controlC*", ATTRS{idVendor}=="0951", ATTRS{idProduct}=="16da", RUN+="${pkgs.alsa-utils}/bin/amixer -c %n cset name='PCM Playback Volume' 100%%", RUN+="${pkgs.alsa-utils}/bin/amixer -c %n cset name='Mic Capture Volume' 100%%"
   '';
+
+  # Its mic wins over the motherboard's whenever the receiver is plugged in.
+  services.pipewire.wireplumber.extraConfig."52-hyperx-stinger-mic" = {
+    "monitor.alsa.rules" = [{
+      matches = [{ "node.name" = "~alsa_input.usb-Kingston_HyperX_Cloud_Stinger_Wireless*"; }];
+      actions.update-props = { "priority.session" = 2500; "priority.driver" = 2500; };
+    }];
+  };
 }

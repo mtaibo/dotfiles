@@ -166,9 +166,11 @@ in {
         ];
       };
 
-      # Games: adaptive sync only for fullscreen windows (2) so the desktop
-      # stays as it is. No direct scanout: on NVIDIA it can glitch or slow games.
-      misc.vrr = 2;
+      # No adaptive sync: with vrr = 2 the LG blinked every time a fullscreen
+      # game gained or lost focus, and on NVIDIA its picture flickered and
+      # looked off during play. No direct scanout either: on NVIDIA it can
+      # glitch or slow games.
+      misc.vrr = 0;
 
       input = {
         # Spanish; system-language (language.nix) switches it to "us" and back.
