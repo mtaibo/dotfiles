@@ -102,12 +102,25 @@ let
         rm -f "$pending"
         # Heroic keeps its settings in memory and writes them back: only
         # touch the file while it is closed.
+        # - taskset: gamemode pins only the threads alive at launch to the
+        #   P-cores (0-15); RenderThread and RHIThread start later and
+        #   drifted to the E-cores, which caused the frame drops.
+        # - MangoHud (overlay hidden, Shift_R+F12 shows it) logs every
+        #   frame time to ~/games/mangohud-logs to measure average and 1 %
+        #   low FPS, e.g. before and after the dual-channel RAM upgrade.
+        logs="$HOME/games/mangohud-logs"
+        mkdir -p "$logs"
         if [ -f "$games" ] && ! pgrep -if heroic >/dev/null; then
           tmp=$(mktemp)
-          if jq --argjson want ${lib.escapeShellArg (builtins.toJSON fortniteEnv)} '
-            ($want | map(.key)) as $keys
+          if jq --argjson want ${lib.escapeShellArg (builtins.toJSON fortniteEnv)} \
+            --arg mango "no_display,autostart_log=1,log_interval=0,output_folder=$logs" '
+            ($want + [{ key: "MANGOHUD_CONFIG", value: $mango }]) as $want
+            | ($want | map(.key)) as $keys
             | .Fortnite.enviromentOptions =
                 ([(.Fortnite.enviromentOptions // [])[] | select(.key as $k | $keys | index($k) | not)] + $want)
+            | .Fortnite.wrapperOptions =
+                ([(.Fortnite.wrapperOptions // [])[] | select(.exe != "taskset")] + [{ exe: "taskset", args: "-c 0-15" }])
+            | .Fortnite.showMangohud = true
           ' "$games" > "$tmp"; then mv "$tmp" "$games"; else rm -f "$tmp"; fi
         fi
         # Started by fortnite-autostart, PATH is only systemd's minimal one,
