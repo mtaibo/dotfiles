@@ -165,6 +165,22 @@ in {
     description = "Accounts (name to UID) that share the Steam library.";
   };
 
+  # gamemoded runs each custom script through `/bin/sh -c`, so a host can
+  # chain its own commands after the power cap (the laptop's performance
+  # profile, hosts/laptop/performance.nix).
+  options.dotfiles.gamemode = {
+    start = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [ ];
+      description = "Extra commands run when a game starts gamemode.";
+    };
+    end = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [ ];
+      description = "Extra commands run when gamemode ends.";
+    };
+  };
+
   config = {
     # Steam with its FHS runtime; 32-bit graphics come from nvidia.nix.
     programs.steam = {
@@ -203,8 +219,8 @@ in {
       enable = true;
       settings.general.renice = 10;
       settings.custom = {
-        start = "${cap} on";
-        end = "${cap} off";
+        start = lib.concatStringsSep "; " ([ "${cap} on" ] ++ config.dotfiles.gamemode.start);
+        end = lib.concatStringsSep "; " ([ "${cap} off" ] ++ config.dotfiles.gamemode.end);
       };
     };
     # gamemoded runs as the player, so the cap goes through sudo.
