@@ -1,5 +1,6 @@
 {
   imports = [
+    ./assetto-corsa.nix
     ./audio.nix
     ./bluetooth.nix
     ./cheatsheet.nix
