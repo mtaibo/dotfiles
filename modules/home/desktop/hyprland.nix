@@ -145,10 +145,19 @@ in {
       # the cursor they draw in menus) lags for a while. Exclude Ubisoft
       # Connect and untitled Wine tray windows on special:wine-tray: keeping
       # Ubisoft's hidden Chromium UI rendering burned ~60% CPU, VRAM and RAM.
-      windowrule = [
+      #
+      # Assetto Corsa (244210) is left out of the tray rules: Content Manager's
+      # dropdowns and dialogs are untitled floating Wine windows too, and
+      # hidden without focus they block the launcher. Hyprland's RE2 has no
+      # lookahead, so the class lists every app id but 244210 digit by digit.
+      windowrule =
+        let
+          trayApps = "^steam_app_([0-9]?[0-9]?[0-9]?[0-9]?[0-9]|[0-9]{7}[0-9]*|[013-9][0-9]{5}|2[0-35-9][0-9]{4}|24[0-35-9][0-9]{3}|244[013-9][0-9]{2}|2442[02-9][0-9]|24421[1-9])$";
+        in
+        [
         "opacity 0.99 override, class:^(firefox)$"
-        "workspace special:wine-tray silent, class:^(steam_app_[0-9]+)$, initialTitle:^$, floating:1"
-        "nofocus, class:^(steam_app_[0-9]+)$, initialTitle:^$, floating:1"
+        "workspace special:wine-tray silent, class:${trayApps}, initialTitle:^$, floating:1"
+        "nofocus, class:${trayApps}, initialTitle:^$, floating:1"
         "workspace special:wine-tray silent, class:^(steam_app_[0-9]+|upc\\.exe)$, title:^(Ubisoft Connect.*)$"
         "noinitialfocus, class:^(steam_app_[0-9]+|upc\\.exe)$, title:^(Ubisoft Connect.*)$"
         "suppressevent activate activatefocus, class:^(steam_app_[0-9]+|upc\\.exe)$, title:^(Ubisoft Connect.*)$"
