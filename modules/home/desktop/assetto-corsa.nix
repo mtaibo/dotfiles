@@ -24,25 +24,75 @@ let
     ${id}) track=${p.track} car=${p.car} skin=${p.skin} ;;
   '') presets);
 
+  presetNames = lib.concatStrings (lib.mapAttrsToList (_: p: ''
+    "${p.track} ${p.car}") name="${p.name}" ;;
+  '') presets);
+
   # Steam launch options: `DXVK_FRAME_RATE=141 gamemoderun ac-steam %command%`.
   # When ac-drive left its flag, run acs.exe (the game, which reads the
   # session from race.ini) instead of AssettoCorsa.exe (Content Manager).
   # Without the flag, starting AC from Steam opens Content Manager as usual.
+  #
+  # Lap times: acs.exe writes the session to out/race_out.json when it exits
+  # through its own menu, and Content Manager is what normally reads it; with
+  # CM skipped, nothing kept the times. So after the game exits, append the
+  # session to ~/.local/share/ac-drive/laps.jsonl and notify the best valid
+  # lap (no cuts), saying when it beats the record for that car and track.
   ac-steam = pkgs.writeShellApplication {
     name = "ac-steam";
-    runtimeInputs = [ pkgs.coreutils ];
+    runtimeInputs = [ pkgs.coreutils pkgs.jq pkgs.libnotify ];
     text = ''
       flag="''${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/ac-drive.pending"
-      if [ -e "$flag" ]; then
-        rm -f "$flag"
-        args=()
-        for a in "$@"; do
-          case "$a" in *AssettoCorsa.exe) a="''${a%AssettoCorsa.exe}acs.exe" ;; esac
-          args+=("$a")
-        done
-        set -- "''${args[@]}"
+      [ -e "$flag" ] || exec "$@"
+
+      rm -f "$flag"
+      args=()
+      for a in "$@"; do
+        case "$a" in *AssettoCorsa.exe) a="''${a%AssettoCorsa.exe}acs.exe" ;; esac
+        args+=("$a")
+      done
+      status=0
+      "''${args[@]}" || status=$?
+
+      out="''${STEAM_COMPAT_DATA_PATH:-}/pfx/drive_c/users/steamuser/Documents/Assetto Corsa/out/race_out.json"
+      history="''${XDG_DATA_HOME:-$HOME/.local/share}/ac-drive/laps.jsonl"
+      [ -s "$out" ] || exit "$status"
+      mkdir -p "$(dirname "$history")"
+
+      session=$(jq -c '
+        [.sessions[]?.laps[]? | select(.car == 0)] as $laps
+        | [$laps[] | select((.cuts // 0) == 0) | .time] as $valid
+        | { date: (now | todate), track: .track, car: .players[0].car,
+            laps: ($laps | length), valid: ($valid | length),
+            best: ($valid | min), times: [$laps[].time],
+            sectors: [$laps[].sectors], cuts: [$laps[] | .cuts // 0] }
+      ' "$out") || exit "$status"
+      [ "$(jq '.laps' <<< "$session")" -gt 0 ] || exit "$status"
+
+      track=$(jq -r '.track' <<< "$session")
+      car=$(jq -r '.car' <<< "$session")
+      best=$(jq -r '.best // empty' <<< "$session")
+      record=""
+      [ -f "$history" ] && record=$(jq -rs --arg t "$track" --arg c "$car" \
+        '[.[] | select(.track == $t and .car == $c and .best != null) | .best] | min // empty' "$history")
+      echo "$session" >> "$history"
+
+      case "$track $car" in
+      ${presetNames}
+        *) name="$track · $car" ;;
+      esac
+      fmt() { printf '%d:%02d.%03d' $(($1 / 60000)) $(($1 / 1000 % 60)) $(($1 % 1000)); }
+      laps=$(jq -r '"vueltas: \(.laps), válidas: \(.valid)"' <<< "$session")
+      if [ -z "$best" ]; then
+        body="$laps. Ninguna vuelta válida."
+      elif [ -z "$record" ] || [ "$best" -lt "$record" ]; then
+        body="Mejor vuelta $(fmt "$best"): ¡récord! ($laps)"
+        [ -n "$record" ] && body="$body. Antes: $(fmt "$record")"
+      else
+        body="Mejor vuelta $(fmt "$best") ($laps). Récord: $(fmt "$record")"
       fi
-      exec "$@"
+      notify-send -a "Assetto Corsa" "$name" "$body"
+      exit "$status"
     '';
   };
 
@@ -69,6 +119,12 @@ let
       done < <(grep -o '"path"[[:space:]]*"[^"]*"' "$steam_dir/steamapps/libraryfolders.vdf" | sed 's/.*"\([^"]*\)"$/\1/')
       [ -n "$cfg" ] || fail "No encuentro la configuración de Assetto Corsa en ninguna biblioteca de Steam."
       pgrep -f '[S]teamLaunch AppId=244210' > /dev/null && fail "Assetto Corsa ya está abierto."
+
+      # acs.exe only writes the session's results (out/race_out.json, read by
+      # ac-steam) if the folder exists; Content Manager normally creates it.
+      # Drop the previous session's file so it isn't counted twice.
+      mkdir -p "$cfg/../out"
+      rm -f "$cfg/../out/race_out.json"
 
       cat > "$cfg/race.ini" <<EOF
       [HEADER]
@@ -161,14 +217,15 @@ let
       EOF
 
       # Beginner assists on a gamepad: factory ABS and traction control,
-      # automatic gears and clutch, ideal line, no damage.
+      # 30% stability control (a gamepad snaps the wheel faster than hands do),
+      # manual gears with automatic clutch and blip, ideal line, no damage.
       cat > "$cfg/assists.ini" <<EOF
       [ASSISTS]
       IDEAL_LINE=1
       AUTO_BLIP=1
-      STABILITY_CONTROL=0
+      STABILITY_CONTROL=30
       AUTO_BRAKE=0
-      AUTO_SHIFTER=1
+      AUTO_SHIFTER=0
       ABS=1
       TRACTION_CONTROL=1
       AUTO_CLUTCH=1
