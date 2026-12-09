@@ -4,24 +4,39 @@ let
   # none of Content Manager's menus (its dropdowns render black under
   # Wine/XWayland). Each preset is a practice session; the game runs with
   # Custom Shaders Patch and Sol, set up in the Proton prefix (brain: the
-  # Assetto Corsa note in projects/dotfiles).
+  # Assetto Corsa note in projects/dotfiles). `layout` is the track's layout
+  # folder (CONFIG_TRACK), empty for tracks with a single one.
   presets = {
     spa-gt3 = {
       name = "Spa · Mercedes SLS AMG GT3";
       track = "spa";
+      layout = "";
       car = "mercedes_sls_gt3";
       skin = "0_AMG";
     };
-    spa-r8 = {
-      name = "Spa · Audi R8 V10 Plus";
-      track = "spa";
+    # Highlands Long: 12 km of closed mountain road, for driving around
+    # rather than racing a classic circuit.
+    highlands-r8 = {
+      name = "Highlands · Audi R8 V10 Plus";
+      track = "ks_highlands";
+      layout = "layout_long";
       car = "ks_audi_r8_plus";
-      skin = "00_brilliant_red_t";
+      skin = "Panther_Black_Crystal";
+    };
+    # Trento-Bondone: a 17.6 km hill climb, point to point (restart the
+    # session at the top). The Aventador SVJ Gintani F1 is a community mod
+    # from modland.net, copied by hand into content/cars (not in the game).
+    trento-svj-gintani = {
+      name = "Trento-Bondone · Lamborghini Aventador SVJ Gintani F1";
+      track = "trento-bondone";
+      layout = "";
+      car = "gbe_lamborghini_aventador_svj_f1";
+      skin = "viola_aletheia";
     };
   };
 
   presetCases = lib.concatStrings (lib.mapAttrsToList (id: p: ''
-    ${id}) track=${p.track} car=${p.car} skin=${p.skin} ;;
+    ${id}) track=${p.track} layout='${p.layout}' car=${p.car} skin=${p.skin} ;;
   '') presets);
 
   presetNames = lib.concatStrings (lib.mapAttrsToList (_: p: ''
@@ -132,7 +147,7 @@ let
 
       [RACE]
       TRACK=$track
-      CONFIG_TRACK=
+      CONFIG_TRACK=$layout
       MODEL=$car
       MODEL_CONFIG=
       CARS=1
