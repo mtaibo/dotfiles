@@ -237,8 +237,9 @@ in {
       }];
     }];
 
-    # 16 GB and no swap: big games fill RAM, so compressed swap in RAM keeps
-    # them from stuttering or being killed.
+    # No swap partition: when a big game fills RAM (the laptop has 16 GB),
+    # compressed swap in RAM keeps it from stuttering or being killed. With
+    # 32 GB on the desktop it sits unused and costs nothing.
     zramSwap.enable = true;
 
     fileSystems = lib.mapAttrs' (name: uid: lib.nameValuePair "/home/${name}/games/steam" {
