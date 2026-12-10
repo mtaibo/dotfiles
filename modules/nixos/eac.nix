@@ -78,7 +78,12 @@ let
   # eac-fortnite.md). VKD3D_CONFIG avoids the NVRM Xid 13 GPU crash of
   # vkd3d-proton's descriptor heap with Lumen; the rest keeps a 10 GiB NVIDIA
   # shader cache so the first minutes of a match don't stutter.
+  # WINE_CPU_TOPOLOGY shows the game only CPUs 0-15 (the desktop's P-cores;
+  # all of the laptop's): Unreal gives every new thread an affinity mask of
+  # all the CPUs Wine reports, which undid the taskset wrapper and let
+  # RenderThread and RHIThread drift to the E-cores.
   fortniteEnv = [
+    { key = "WINE_CPU_TOPOLOGY"; value = "16:0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15"; }
     { key = "VKD3D_CONFIG"; value = "no_descriptor_heap"; }
     { key = "__GL_SHADER_DISK_CACHE"; value = "1"; }
     { key = "__GL_SHADER_DISK_CACHE_SIZE"; value = "10737418240"; }
@@ -105,9 +110,9 @@ let
         # - taskset: gamemode pins only the threads alive at launch to the
         #   P-cores (0-15); RenderThread and RHIThread start later and
         #   drifted to the E-cores, which caused the frame drops.
-        # - MangoHud (overlay hidden, Shift_R+F12 shows it) logs every
-        #   frame time to ~/games/mangohud-logs to measure average and 1 %
-        #   low FPS, e.g. before and after the dual-channel RAM upgrade.
+        # - MangoHud logs every frame time to ~/games/mangohud-logs to
+        #   measure average and 1 % low FPS. The HUD is drawn fully
+        #   transparent: with no_display, MangoHud 0.8.2 doesn't log at all.
         # - GameMode on for every account: on the laptop its start/end hooks
         #   switch Acer's performance profile, which lifts the GPU past 80 W;
         #   a second account's Heroic starts with it off. Verbose logs off.
@@ -116,7 +121,7 @@ let
         if [ -f "$games" ] && ! pgrep -if heroic >/dev/null; then
           tmp=$(mktemp)
           if jq --argjson want ${lib.escapeShellArg (builtins.toJSON fortniteEnv)} \
-            --arg mango "no_display,autostart_log=1,log_interval=0,output_folder=$logs" '
+            --arg mango "alpha=0.0,background_alpha=0.0,autostart_log=1,log_interval=0,output_folder=$logs" '
             ($want + [{ key: "MANGOHUD_CONFIG", value: $mango }]) as $want
             | ($want | map(.key)) as $keys
             | .Fortnite.enviromentOptions =
