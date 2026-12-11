@@ -119,7 +119,14 @@ let
         restore)
           # Wait for the daemon, then put back this user's last choice without
           # animation and regenerate its colours (templates may have changed).
-          until swww query >/dev/null 2>&1; do sleep 0.1; done
+          # Gives up after 10 s: hung here, it kept a start job queued that
+          # stopped the graphical session from ending on logout.
+          tries=0
+          until swww query >/dev/null 2>&1; do
+            tries=$((tries + 1))
+            if [ "$tries" -ge 100 ]; then exit 1; fi
+            sleep 0.1
+          done
           f=$(active)
           if [ ! -e "$current" ]; then
             mkdir -p "$(dirname "$current")"
@@ -165,6 +172,7 @@ in {
     Service = {
       Type = "oneshot";
       ExecStart = "${wallpaper}/bin/wallpaper restore";
+      TimeoutStartSec = 20;
     };
     Install.WantedBy = [ "swww.service" ];
   };

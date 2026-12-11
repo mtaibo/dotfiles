@@ -19,14 +19,29 @@ let
       exec firefox
     fi
   '';
+  # SUPER+M: ends the session's services (bar, wallpaper, widgets) while
+  # Hyprland is still there, then Hyprland. Exiting first left them
+  # restarting with no display, and the next login came up without the bar.
+  hypr-logout = pkgs.writeShellScriptBin "hypr-logout" ''
+    systemctl --user stop hyprland-session.target graphical-session.target
+    hyprctl dispatch exit
+  '';
 in {
-  home.packages = [ firefox-tab ];
+  home.packages = [ firefox-tab hypr-logout ];
 
   wayland.windowManager.hyprland = {
     enable = true;
     # Hyprland itself and its portal come from the NixOS module.
     package = null;
     portalPackage = null;
+
+    # If a session still ended badly (not through SUPER+M), its services may
+    # have failed too often to be started again: forget that before starting.
+    systemd.extraCommands = [
+      "systemctl --user stop hyprland-session.target"
+      "systemctl --user reset-failed"
+      "systemctl --user start hyprland-session.target"
+    ];
 
     # Wallpaper (hyprpaper) and colours come from Stylix; waybar starts as a
     # systemd user service, and so does dunst.
@@ -53,7 +68,7 @@ in {
         "SUPER SHIFT, F, Pantalla completa, fullscreen,"
         "SUPER, V, Ventana flotante o en mosaico, togglefloating,"
         "SUPER, L, Bloquear la pantalla, exec, lock-screen"
-        "SUPER, M, Salir de Hyprland, exec, hyprctl dispatch exit"
+        "SUPER, M, Salir de Hyprland, exec, hypr-logout"
 
         ", Print, Captura de una zona al portapapeles, exec, grim -g \"$(slurp)\" - | wl-copy"
 
