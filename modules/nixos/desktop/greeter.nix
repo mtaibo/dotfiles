@@ -22,6 +22,23 @@ let
           wallpaper = (import ../../wallpapers.nix pkgs).current;
           fallbackWallpaper = "${config.stylix.image}";
           inherit users;
+          # Shut down and restart: two glass circles at the bottom, like the
+          # password field, with a Nerd Font glyph and a label on hover.
+          power = {
+            size = 44; # the password field's height
+            gap = 20;
+            bottom = 56; # px from the screen's bottom edge
+            glyphFont = config.stylix.fonts.monospace.name;
+            glyphSize = 14;
+            labelSize = 9;
+            hoverFill = "ffffff26";
+            hoverOutline = "ffffff4d";
+            buttons = [
+              # Code points: U+F0425 nf-md-power, U+F0709 nf-md-restart.
+              { action = "powerOff"; glyph = 984101; label = "Apagar"; }
+              { action = "reboot"; glyph = 984841; label = "Reiniciar"; }
+            ];
+          };
         })}
     }
   '';

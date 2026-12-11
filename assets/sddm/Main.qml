@@ -195,6 +195,61 @@ Rectangle {
                 font.pixelSize: px(11)
             }
         }
+
+        // Shut down and restart (login screen only): glass circles like the
+        // password field, brighter on hover, with their name fading in below.
+        Row {
+            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.bottom: parent.bottom
+            anchors.bottomMargin: s.power.bottom
+            spacing: s.power.gap
+
+            Repeater {
+                model: s.power.buttons.filter(b => b.action === "powerOff" ? sddm.canPowerOff : sddm.canReboot)
+
+                Rectangle {
+                    id: button
+                    width: s.power.size
+                    height: s.power.size
+                    radius: width / 2
+                    readonly property bool hovered: buttonMouse.containsMouse
+                    color: argb(hovered ? s.power.hoverFill : s.input.fill)
+                    border.width: 1
+                    border.color: argb(hovered ? s.power.hoverOutline : s.input.outline)
+                    Behavior on color { ColorAnimation { duration: 150 } }
+                    Behavior on border.color { ColorAnimation { duration: 150 } }
+
+                    Text {
+                        anchors.centerIn: parent
+                        text: String.fromCodePoint(modelData.glyph)
+                        color: argb(s.name.color)
+                        font.family: s.power.glyphFont
+                        font.pixelSize: px(s.power.glyphSize)
+                    }
+
+                    Text {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        anchors.top: parent.bottom
+                        anchors.topMargin: 8
+                        text: modelData.label
+                        color: argb(s.input.placeholderColor)
+                        font.family: s.font
+                        font.pixelSize: px(s.power.labelSize)
+                        opacity: button.hovered ? 1 : 0
+                        Behavior on opacity { NumberAnimation { duration: 150 } }
+                    }
+
+                    MouseArea {
+                        id: buttonMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: root.pointerShown ? Qt.PointingHandCursor : Qt.BlankCursor
+                        onPositionChanged: root.showPointer()
+                        onClicked: modelData.action === "powerOff" ? sddm.powerOff() : sddm.reboot()
+                    }
+                }
+            }
+        }
     }
 
     Timer {
@@ -212,11 +267,19 @@ Rectangle {
         }
     }
 
-    // hyprlock hides the cursor too.
+    // hyprlock hides the cursor too; here it shows while the mouse moves
+    // (to reach the power buttons) and hides again after a few seconds.
+    property bool pointerShown: false
+    function showPointer() { pointerShown = true; pointerHide.restart() }
+    Timer { id: pointerHide; interval: 3000; onTriggered: root.pointerShown = false }
+
     MouseArea {
         anchors.fill: parent
-        cursorShape: Qt.BlankCursor
+        z: -1
+        hoverEnabled: true
+        cursorShape: root.pointerShown ? Qt.ArrowCursor : Qt.BlankCursor
         acceptedButtons: Qt.NoButton
+        onPositionChanged: root.showPointer()
     }
 
     Component.onCompleted: password.forceActiveFocus()
