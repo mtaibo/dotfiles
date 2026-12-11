@@ -9,6 +9,15 @@
     '';
   };
 
+  options.dotfiles.boot.windows = lib.mkOption {
+    type = lib.types.bool;
+    default = true;
+    description = ''
+      A "Windows 11" entry in systemd-boot's menu. Off on a host without
+      Windows: its entry file is removed instead.
+    '';
+  };
+
   config = {
     boot.loader = {
       systemd-boot.enable = lib.mkForce false;
@@ -32,14 +41,17 @@
     # static boot entry for Windows ourselves. Its sort-key ("windows") sorts
     # alphabetically after lanzaboote's own sort-key ("lanza"), which is what
     # puts Windows below every NixOS generation in the menu.
-    system.activationScripts.windowsBootEntry = ''
-      mkdir -p /boot/loader/entries
-      cp ${pkgs.writeText "windows.conf" ''
-        title Windows 11
-        sort-key windows
-        efi /EFI/Microsoft/Boot/bootmgfw.efi
-      ''} /boot/loader/entries/windows.conf
-    '';
+    system.activationScripts.windowsBootEntry =
+      if config.dotfiles.boot.windows then ''
+        mkdir -p /boot/loader/entries
+        cp ${pkgs.writeText "windows.conf" ''
+          title Windows 11
+          sort-key windows
+          efi /EFI/Microsoft/Boot/bootmgfw.efi
+        ''} /boot/loader/entries/windows.conf
+      '' else ''
+        rm -f /boot/loader/entries/windows.conf
+      '';
 
     # The menu (NixOS + Windows) only shows when the firmware starts systemd-boot.
     # Windows puts its own "Windows Boot Manager" first in the firmware boot order
