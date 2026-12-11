@@ -95,27 +95,6 @@ let
     python3 ${themeScript} $out ${nerdFont} ${pkgs.inter}/share/fonts/truetype/InterVariable.ttf
   '';
 
-  # Plymouth theme that only paints the screen black: from the boot menu to
-  # the login screen nothing is shown (no kernel, stage 1/2 or activation
-  # text). Its .plymouth file points at the store; NixOS's module rewrites
-  # those paths when it copies the theme into the initrd.
-  plymouthBlank = pkgs.runCommandLocal "plymouth-theme-blank" { } ''
-    dir=$out/share/plymouth/themes/blank
-    mkdir -p $dir
-    printf '%s\n' \
-      '[Plymouth Theme]' \
-      'Name=Blank' \
-      'Description=A black screen' \
-      'ModuleName=script' \
-      "" \
-      '[script]' \
-      "ImageDir=$dir" \
-      "ScriptFile=$dir/blank.script" > $dir/blank.plymouth
-    printf '%s\n' \
-      'Window.SetBackgroundTopColor(0, 0, 0);' \
-      'Window.SetBackgroundBottomColor(0, 0, 0);' > $dir/blank.script
-  '';
-
   update = pkgs.writeShellApplication {
     name = "boot-menu-update";
     runtimeInputs = with pkgs; [ coreutils util-linux gnused gnugrep findutils efibootmgr sbsigntool imagemagick ];
@@ -226,14 +205,7 @@ in {
   # ~40 MiB at most, and /boot had 857 of 1020 MiB free (2026-12-06).
   boot.lanzaboote.configurationLimit = lib.mkForce 10;
 
-  # A silent boot after the menu: black until the login screen (boot.nix
-  # already passes quiet/splash and low log levels).
-  stylix.targets.plymouth.enable = false; # its theme shows a logo
-  boot.plymouth = {
-    enable = true;
-    theme = "blank";
-    themePackages = [ plymouthBlank ];
-  };
+  # The black screen after the menu is silent-boot.nix.
 
   # On every switch (after lanzaboote installed the new image) and, through
   # the service, on every boot: that covers `nixos-rebuild boot` and picks up
