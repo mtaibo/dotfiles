@@ -115,6 +115,8 @@ Running `update` on any machine calls the right rebuild:
 
 On the Mac, the activation step also swaps Kitty's icon and registers the `Cmd+K` shortcut. On the Pi it installs Kitty's terminfo, pulls my SSH public keys from GitHub and sets up the local DNS for `tp.home` over Tailscale.
 
+`pull`, on every machine too, brings the dotfiles and every GitHub repo in `~/workspace` up to date: it fast-forwards, rebases local commits onto the remote ones, and leaves any repo it can't pull cleanly (a conflict, local changes in the way) exactly as it was, listed at the end with the command to fix it.
+
 ## How to use
 
 You'll need [Nix](https://nixos.org/download) with flakes enabled. Then, depending on the machine:
