@@ -60,6 +60,7 @@ in {
     docker-client
     xcodegen
     androidSdk
+    google-chrome
   ];
 
   environment.variables.ANDROID_HOME = "${androidSdk}/libexec/android-sdk";
