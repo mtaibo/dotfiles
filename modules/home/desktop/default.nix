@@ -13,6 +13,7 @@
     ./kitty.nix
     ./language.nix
     ./leds.nix
+    ./mangohud.nix
     ./mouse.nix
     ./netflix-pip.nix
     ./obs.nix

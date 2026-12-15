@@ -151,6 +151,35 @@ let
       wait "$pid"
     '';
   };
+
+  # `refresh-rate 120 gamemoderun mangohud %command%` in a game's launch
+  # options: the focused monitor runs at that refresh rate (same resolution,
+  # position and scale) while the game is open and goes back to its
+  # preferred mode when it exits. Horizon Forbidden West uses it to lock
+  # DLSS Frame Generation at 120 (60 real): the cap comes from VSync against
+  # 120 Hz, since MangoHud's limiter fought frame generation and stuttered
+  # (brain: projects/dotfiles/horizon-forbidden-west.md).
+  refreshRate = pkgs.writeShellApplication {
+    name = "refresh-rate";
+    runtimeInputs = [ pkgs.jq config.programs.hyprland.package ];
+    text = ''
+      hz=$1
+      shift
+      mon=""
+      if [ -n "''${HYPRLAND_INSTANCE_SIGNATURE:-}" ]; then
+        mon=$(hyprctl monitors -j | jq -r 'map(select(.focused)) | first // empty
+          | "\(.name) \(.width)x\(.height) \(.x)x\(.y) \(.scale)"') || mon=""
+      fi
+      if [ -n "$mon" ]; then
+        read -r name mode pos scale <<< "$mon"
+        hyprctl keyword monitor "$name,$mode@$hz,$pos,$scale" > /dev/null || true
+        trap 'hyprctl keyword monitor "$name,preferred,$pos,$scale" > /dev/null || true' EXIT
+        # Steam stops a game with SIGTERM: exit through the trap above.
+        trap 'exit 143' TERM INT HUP
+      fi
+      "$@"
+    '';
+  };
 in {
   # One Steam library for every account, so a game installed by one is
   # installed for all. The files live once in /srv/steam (root only); each
@@ -211,7 +240,7 @@ in {
 
     # `mangohud %command%` in a game's launch options: FPS, GPU and CPU load
     # overlay, to see which one holds a game back.
-    environment.systemPackages = [ pkgs.mangohud ubisoftQuiet ];
+    environment.systemPackages = [ pkgs.mangohud ubisoftQuiet refreshRate ];
 
     # `gamemoderun %command%` in a game's launch options: performance CPU
     # governor, higher priority and the power cap above while it runs.
