@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 138" width="840" height="138" role="img" aria-label="Bootstrap Raspberry Pi">
+  <rect x="0.5" y="0.5" width="839" height="137" rx="12" fill="#121317" stroke="#282c35" stroke-width="1" />
+  <rect x="22" y="16" width="34" height="34" rx="8.5" fill="#0a0a0b" stroke="#282c35" stroke-width="1" />
+  <rect x="29.5" y="24.5" width="19" height="7" rx="1.6" fill="none" stroke="#f2f3f5" stroke-width="1.4" />
+  <rect x="29.5" y="34.5" width="19" height="7" rx="1.6" fill="none" stroke="#f2f3f5" stroke-width="1.4" />
+  <circle cx="33.2" cy="28" r="1.2" fill="#6895fa" />
+  <circle cx="33.2" cy="38" r="1.2" fill="#f2f3f5" />
+  <text x="68" y="29" fill="#6895fa" font-family="ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" font-size="10" font-weight="600" letter-spacing="0.4">02 RASPBERRY PI · ONE-SHOT BOOTSTRAP</text>
+  <text x="68" y="48" fill="#f2f3f5" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Inter', 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="600" letter-spacing="-0.2">Provision a fresh Raspberry Pi OS install</text>
+  <line x1="0.5" y1="66" x2="839.5" y2="66" stroke="#282c35" stroke-width="1" />
+  <line x1="280" y1="66" x2="280" y2="137.5" stroke="#1d2027" stroke-width="1" />
+  <line x1="560" y1="66" x2="560" y2="137.5" stroke="#1d2027" stroke-width="1" />
+  <text x="22" y="90" fill="#6895fa" font-family="ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" font-size="11" font-weight="600">1</text>
+  <text x="38" y="90" fill="#f2f3f5" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="600">Run bootstrap</text>
+  <text x="22" y="109" fill="#9ea3ae" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', 'Helvetica Neue', Arial, sans-serif" font-size="12">Sets hostname, installs Nix and</text>
+  <text x="22" y="124" fill="#9ea3ae" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', 'Helvetica Neue', Arial, sans-serif" font-size="12">Tailscale and clones this repo.</text>
+  <text x="302" y="90" fill="#6895fa" font-family="ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" font-size="11" font-weight="600">2</text>
+  <text x="318" y="90" fill="#f2f3f5" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="600">Apply Home Manager</text>
+  <text x="302" y="109" fill="#9ea3ae" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', 'Helvetica Neue', Arial, sans-serif" font-size="12">Installs Zsh, Starship, Neovim</text>
+  <text x="302" y="124" fill="#9ea3ae" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', 'Helvetica Neue', Arial, sans-serif" font-size="12">and sets Zsh as default shell.</text>
+  <text x="582" y="90" fill="#6895fa" font-family="ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" font-size="11" font-weight="600">3</text>
+  <text x="598" y="90" fill="#f2f3f5" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="600">Sync SSH keys</text>
+  <text x="582" y="109" fill="#9ea3ae" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', 'Helvetica Neue', Arial, sans-serif" font-size="12">Pulls public keys from GitHub</text>
+  <text x="582" y="124" fill="#9ea3ae" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', 'Helvetica Neue', Arial, sans-serif" font-size="12">on every subsequent update.</text>
+</svg>
