@@ -1,5 +1,9 @@
 { lib, ... }: {
-  imports = [ ../../modules/home ../../modules/darwin/blender.nix ];
+  imports = [
+    ../../modules/home
+    ../../modules/darwin/blender.nix
+    ../../modules/darwin/screen-off.nix
+  ];
   home.homeDirectory = lib.mkForce "/Users/migueltaibo";
   home.file."Library/Services/OpenKittyFullscreen.workflow".source =
     ../../assets/macos/OpenKittyFullscreen.workflow;
