@@ -61,6 +61,8 @@ in {
     xcodegen
     androidSdk
     google-chrome
+    # Game streaming client for the desktop's Sunshine.
+    moonlight-qt
   ];
 
   environment.variables.ANDROID_HOME = "${androidSdk}/libexec/android-sdk";

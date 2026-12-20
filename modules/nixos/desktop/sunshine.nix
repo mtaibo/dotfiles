@@ -1,0 +1,24 @@
+{ ... }: {
+  # Game streaming host: Moonlight clients (Mac, living room TV) connect here.
+  # Encodes with the RTX 4070's NVENC. Pair a client at https://localhost:47990.
+  services.sunshine = {
+    enable = true;
+    # Starts with the graphical session (needs a logged-in Hyprland session).
+    autoStart = true;
+    # KMS capture needs CAP_SYS_ADMIN.
+    capSysAdmin = true;
+    # TCP 47984/47989/47990/48010, UDP 47998-48000 and 48002/48010.
+    openFirewall = true;
+    applications.apps = [
+      {
+        name = "Desktop";
+        image-path = "desktop.png";
+      }
+      {
+        name = "GTA VI";
+        cmd = "/run/current-system/sw/bin/gta6";
+        auto-detach = "false";
+      }
+    ];
+  };
+}

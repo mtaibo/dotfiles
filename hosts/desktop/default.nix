@@ -7,6 +7,7 @@
     ../../modules/nixos/desktop/headset.nix
     ../../modules/nixos/eac.nix
     ../../modules/nixos/desktop/silent-boot.nix
+    ../../modules/nixos/desktop/sunshine.nix
     # The rEFInd menu (NixOS, Fortnite, Windows 11) is off since Windows was
     # removed (2026-12-11): the desktop boots straight into NixOS and
     # `fortnite` reboots into NixOS EAC on its own. Kept to turn back on.
