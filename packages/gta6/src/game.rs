@@ -192,6 +192,38 @@ extern "C" fn on_stop(_: libc::c_int) {
     STOP.store(true, Ordering::SeqCst);
 }
 
+fn catch_stop_signals() {
+    for sig in [libc::SIGTERM, libc::SIGINT, libc::SIGHUP] {
+        unsafe { libc::signal(sig, on_stop as extern "C" fn(libc::c_int) as libc::sighandler_t) };
+    }
+}
+
+/// `gta6 run`: starts the game (or joins the running one) and stays in the
+/// foreground until it ends. For Sunshine, which needs a command that lasts
+/// as long as the game; quitting the stream stops the game gently.
+pub fn run_attached(p: &Paths, args: &[String]) -> i32 {
+    catch_stop_signals();
+    if unit_state() == UnitState::Inactive {
+        if let Err(e) = start(p, args) {
+            eprintln!("{e}");
+            return 1;
+        }
+        let t = Instant::now();
+        while unit_state() == UnitState::Inactive && t.elapsed() < Duration::from_secs(10) {
+            sleep(Duration::from_millis(250));
+        }
+    }
+    let mut asked = false;
+    while unit_state() != UnitState::Inactive {
+        if STOP.load(Ordering::SeqCst) && !asked {
+            let _ = stop();
+            asked = true;
+        }
+        sleep(Duration::from_millis(500));
+    }
+    0
+}
+
 fn read_cmdline(pid: i32) -> String {
     fs::read(format!("/proc/{pid}/cmdline"))
         .map(|b| String::from_utf8_lossy(&b).replace('\0', " ").to_lowercase())
@@ -248,9 +280,7 @@ pub fn supervise(p: &Paths, args: &[String]) -> i32 {
             return 1;
         }
     };
-    for sig in [libc::SIGTERM, libc::SIGINT, libc::SIGHUP] {
-        unsafe { libc::signal(sig, on_stop as extern "C" fn(libc::c_int) as libc::sighandler_t) };
-    }
+    catch_stop_signals();
 
     // The previous session was cut off (power cut, kill -9): close it first.
     if save::read_session(p).is_some() {

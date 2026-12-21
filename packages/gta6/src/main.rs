@@ -4,6 +4,7 @@
 //!   gta6 horas        hours played and the last sessions
 //!   gta6 save         back up the save now and upload it (Miguel only)
 //!   gta6 play [args]  start the game in the background, no menu
+//!   gta6 run [args]   start the game and wait for it (Sunshine)
 //!   gta6 stop         close the game gently and save
 //!   gta6 --zip-logs | --print-env | --dry-run   straight to larp's run.sh
 //!   gta6 supervise    internal: what the systemd unit runs
@@ -19,7 +20,7 @@ use std::io::IsTerminal;
 use game::UnitState;
 use paths::Paths;
 
-const USAGE: &str = "usage: gta6 [horas | save | play [args] | stop | --zip-logs | --print-env | --dry-run]";
+const USAGE: &str = "usage: gta6 [horas | save | play [args] | run [args] | stop | --zip-logs | --print-env | --dry-run]";
 
 fn print_hours(p: &Paths) {
     println!("Horas (larp): {}", util::fmt_dur(save::larp_seconds(p)));
@@ -83,6 +84,7 @@ fn main() {
                 1
             }
         },
+        Some("run") => game::run_attached(&p, &args[1..]),
         Some("stop") => match game::stop() {
             Ok(()) => 0,
             Err(e) => {

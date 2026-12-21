@@ -16,7 +16,9 @@
       }
       {
         name = "GTA VI";
-        cmd = "/run/current-system/sw/bin/gta6";
+        # `run` stays in the foreground while the game's systemd unit runs;
+        # quitting the app in Moonlight stops the game gently and saves.
+        cmd = "/run/current-system/sw/bin/gta6 run";
         auto-detach = "false";
       }
     ];
