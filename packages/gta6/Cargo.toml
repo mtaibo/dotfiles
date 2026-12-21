@@ -1,0 +1,13 @@
+[package]
+name = "gta6"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+crossterm = "0.28"
+libc = "0.2"
+
+[profile.release]
+opt-level = 3
+lto = true
+strip = true

@@ -1,0 +1,19 @@
+# `gta6`: terminal launcher for GTA VI on larp (menu, playtime, save backups).
+{ lib, rustPlatform, makeWrapper, gnutar, gzip }:
+
+rustPlatform.buildRustPackage {
+  pname = "gta6";
+  version = "0.1.0";
+  src = lib.cleanSourceWith {
+    src = ./.;
+    filter = path: _: baseNameOf path != "target";
+  };
+  cargoLock.lockFile = ./Cargo.lock;
+  nativeBuildInputs = [ makeWrapper ];
+  # tar/gzip for backups; systemd-run, gamemoderun, hyprctl and tpcloud come
+  # from the user's PATH, which the game's systemd unit inherits.
+  postInstall = ''
+    wrapProgram $out/bin/gta6 --suffix PATH : ${lib.makeBinPath [ gnutar gzip ]}
+  '';
+  meta.mainProgram = "gta6";
+}
