@@ -207,6 +207,21 @@ let
 in {
   # The desktop's Gigabyte B760M DS3H DDR4 board.
 
+  # The speaker on the board's analog out (ALC897, "Audio Interno") goes to
+  # standby on its own after a few seconds of silence and takes a moment to
+  # wake up, so the first words after a quiet scene were lost. Two bits of
+  # noise (inaudible) keep it awake, and the output is never suspended, so
+  # it keeps getting them while nothing plays too.
+  services.pipewire.wireplumber.extraConfig."50-speaker-keep-awake" = {
+    "monitor.alsa.rules" = [{
+      matches = [{ "node.name" = "~alsa_output.pci-0000_00_1f.3.analog*"; }];
+      actions.update-props = {
+        "dither.noise" = 2;
+        "session.suspend-timeout-seconds" = 0;
+      };
+    }];
+  };
+
   # LEDs, set at boot, after suspend (the controllers forget it) and on every
   # change from `rgb-set` or the bar's popup (leds.nix): a general colour,
   # and per device on/off and an optional colour of its own. OpenRGB drives
