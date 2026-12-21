@@ -37,6 +37,14 @@
     docker-compose
     pkgs.opencode
     pkgs.dnsmasq
+    # `wol desktop`: wakes the desktop from anywhere (`ssh tphome wol desktop`).
+    (pkgs.writeShellScriptBin "wol" ''
+      case "''${1:-desktop}" in
+        desktop) mac=74:56:3c:2b:f6:5a ;;
+        *) echo "usage: wol [desktop]" >&2; exit 2 ;;
+      esac
+      ${pkgs.wakeonlan}/bin/wakeonlan -i 192.168.1.255 "$mac"
+    '')
     valgrind
     pkgsUnstable.claude-code
     pkgsUnstable.antigravity-cli
@@ -82,7 +90,7 @@
       ln -sf ${pkgs.dnsmasq}/bin/dnsmasq /usr/local/bin/dnsmasq
       printf "%s\n" \
         "interface=tailscale0" \
-        "bind-interfaces" \
+        "bind-dynamic" \
         "domain-needed" \
         "bogus-priv" \
         "no-hosts" \
