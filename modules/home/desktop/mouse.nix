@@ -27,11 +27,13 @@ let
 
       case "''${1:-}" in
         apply) [ -f "$file" ] && apply; exit 0 ;;
+        reset) exec /run/wrappers/bin/sudo -n /run/current-system/sw/bin/mouse-reset ;;
         get) echo "sensibilidad $sens, aceleración $([ "$flat" = 1 ] && echo plana || echo adaptativa)"; exit 0 ;;
         -h|--help)
           echo "mouse            interfaz para ajustar el ratón"
           echo "mouse <-1..1>    fija la sensibilidad"
           echo "mouse get        muestra los valores de este usuario"
+          echo "mouse reset      reinicia el receptor USB si el ratón deja de ir"
           exit 0 ;;
         "") ;;
         *)

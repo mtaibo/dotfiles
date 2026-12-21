@@ -14,6 +14,7 @@ in {
     ./desktop/stylix.nix
     ./desktop/greeter.nix
     ./desktop/steam.nix
+    ./desktop/mouse-reset.nix
     inputs.lanzaboote.nixosModules.lanzaboote
   ];
 
