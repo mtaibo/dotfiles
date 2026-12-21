@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
 
+use crate::achievements;
 use crate::paths::{self, Paths, KEEP_BACKUPS, STORE_DIR};
 use crate::util;
 
@@ -60,10 +61,32 @@ pub struct Entry {
     pub end: String,
 }
 
+/// One session as a table row: date, start, time with the game open, larp's
+/// time, how it ended.
+pub fn fmt_entry(e: &Entry) -> String {
+    let end = match e.end.as_str() {
+        "exit 0" => "cerrado".to_string(),
+        "stopped" => "parado".to_string(),
+        "interrupted" => "cortado".to_string(),
+        other => other.to_string(),
+    };
+    format!(
+        "{} {}  {:>12}  larp {:>12}  {end}",
+        e.date,
+        e.start,
+        util::fmt_dur(e.wall),
+        util::fmt_dur(e.larp)
+    )
+}
+
 const LOG_HEADER: &str = "# date\tstart\twall_seconds\tlarp_seconds\tend\n";
 
 pub fn read_playtime(p: &Paths) -> Vec<Entry> {
-    let Ok(text) = fs::read_to_string(&p.playtime_log) else { return vec![] };
+    read_playtime_file(&p.playtime_log)
+}
+
+pub fn read_playtime_file(path: &Path) -> Vec<Entry> {
+    let Ok(text) = fs::read_to_string(path) else { return vec![] };
     text.lines()
         .filter(|l| !l.starts_with('#') && !l.trim().is_empty())
         .filter_map(|l| {
@@ -241,6 +264,40 @@ fn upload_playtime(p: &Paths) -> bool {
         && tpcloud_upload(&p.playtime_log, &format!("{STORE_DIR}/playtime.log"), true)
 }
 
+/// larp's achievement progress for this user (None before the first).
+pub fn achievement_progress(p: &Paths) -> Option<achievements::Progress> {
+    achievements::read(&p.title.join("achievements.txt"))
+}
+
+/// Publishes a small status file to Store so the Mac can show the hours,
+/// whether the game is running and which backup is the latest (the CLI
+/// can't list a Store folder). Owner only; never fails the caller.
+pub fn publish_status(p: &Paths, running: Option<i64>) {
+    if !paths::is_owner() {
+        return;
+    }
+    let last_backup = upload_status(p).filter(|s| s.ok).map(|s| s.name).unwrap_or_default();
+    let progress = achievement_progress(p);
+    let sum = achievements::summary(&progress.clone().unwrap_or_default());
+    let status = [
+        ("updated", util::now().to_string()),
+        ("host", util::hostname()),
+        ("running", if running.is_some() { "1" } else { "0" }.to_string()),
+        ("session_start", running.unwrap_or(0).to_string()),
+        ("total_seconds", larp_seconds(p).to_string()),
+        ("last_backup", last_backup),
+        ("achievements_done", sum.done.to_string()),
+        ("achievements_points", sum.points.to_string()),
+    ];
+    if util::write_kv(&p.status, &status).is_ok() {
+        tpcloud_upload(&p.status, &format!("{STORE_DIR}/status"), true);
+    }
+    // The full progress, for the Mac's achievements screen.
+    if progress.is_some() {
+        tpcloud_upload(&p.title.join("achievements.txt"), &format!("{STORE_DIR}/achievements.txt"), true);
+    }
+}
+
 /// Backs up and uploads what's there now. Used after a game session and by
 /// "Guardar partida". Returns a one-line summary for the menu.
 pub fn save_and_upload(p: &Paths, log: &mut dyn Write) -> String {
@@ -289,6 +346,7 @@ pub fn save_and_upload(p: &Paths, log: &mut dyn Write) -> String {
             summary.push_str(" · horas sin subir");
         }
     }
+    publish_status(p, None);
     summary
 }
 

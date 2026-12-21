@@ -4,11 +4,12 @@
 
 use std::collections::HashMap;
 use std::env;
-use std::fs;
+use std::fs::{self, File};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
+use crate::achievements;
 use crate::paths::{Paths, STORE_DIR};
 use crate::save::{self, Entry};
 use crate::util;
@@ -19,6 +20,7 @@ const DEFAULT_HOST: &str = "desktop";
 pub struct Remote {
     status: HashMap<String, String>,
     pub entries: Vec<Entry>,
+    pub progress: Option<achievements::Progress>,
 }
 
 impl Remote {
@@ -48,9 +50,14 @@ impl Remote {
         self.status.get("last_backup").map(String::as_str).filter(|s| !s.is_empty())
     }
 
-    pub fn achievements(&self) -> Option<(usize, usize)> {
-        let started = self.num("achievements_started") as usize;
-        (started > 0).then(|| (self.num("achievements_done") as usize, started))
+    /// "Logros: 3/54 · 35/1000 G", from the full progress when Store has
+    /// it, else from the status' counts.
+    pub fn achievement_line(&self) -> Option<String> {
+        if let Some(progress) = &self.progress {
+            return Some(achievements::fmt_summary(&achievements::summary(progress)));
+        }
+        let done = self.num("achievements_done");
+        (done > 0).then(|| format!("Logros: {done} completados"))
     }
 }
 
@@ -58,40 +65,79 @@ pub fn load(p: &Paths) -> Remote {
     Remote {
         status: util::read_kv(&p.remote.join("status")).unwrap_or_default(),
         entries: save::read_playtime_file(&p.remote.join("playtime.log")),
+        progress: achievements::read(&p.remote.join("achievements.txt")),
     }
+}
+
+enum Fetch {
+    Got(PathBuf),
+    /// Store answered: the file isn't there.
+    Missing,
+    /// No answer (offline, CLI not logged in, timeout).
+    Failed,
 }
 
 /// Downloads one Store file into `dir` through a temp folder, so a cut
 /// download never replaces a good copy.
-fn download(store_path: &str, dir: &Path) -> Option<PathBuf> {
-    let name = store_path.rsplit('/').next()?;
-    let tmp = dir.join(format!(".download.tmp-{}", std::process::id()));
+fn download(store_path: &str, dir: &Path) -> Fetch {
+    let Some(name) = store_path.rsplit('/').next() else { return Fetch::Failed };
+    let tmp = dir.join(format!(".download.tmp-{}-{name}", std::process::id()));
     let _ = fs::remove_dir_all(&tmp);
-    fs::create_dir_all(&tmp).ok()?;
-    let ok = util::run_with_timeout(
-        Command::new("tpcloud").args(["brain", "download", store_path]).arg(&tmp),
-        Duration::from_secs(300),
-    )
-    .is_some_and(|s| s.success());
+    if fs::create_dir_all(&tmp).is_err() {
+        return Fetch::Failed;
+    }
+    // The CLI's output goes to a file next to the download: "Not found"
+    // tells a missing file from a missing connection.
+    let out_path = tmp.join(".output");
+    let status = File::create(&out_path).ok().and_then(|out| {
+        let err = out.try_clone().ok()?;
+        let mut cmd = Command::new("tpcloud");
+        cmd.args(["brain", "download", store_path]).arg(&tmp).stdout(out).stderr(err);
+        util::run_with_timeout_keep_output(&mut cmd, Duration::from_secs(300))
+    });
+    let output = fs::read_to_string(&out_path).unwrap_or_default();
     let got = tmp.join(name);
-    let result = if ok && got.is_file() {
+    let result = if status.is_some_and(|s| s.success()) && got.is_file() {
         let dest = dir.join(name);
-        fs::rename(&got, &dest).ok().map(|_| dest)
+        match fs::rename(&got, &dest) {
+            Ok(()) => Fetch::Got(dest),
+            Err(_) => Fetch::Failed,
+        }
+    } else if output.contains("Not found") {
+        Fetch::Missing
     } else {
-        None
+        Fetch::Failed
     };
     let _ = fs::remove_dir_all(&tmp);
     util::sync_dir(dir);
     result
 }
 
-/// Refreshes the local copy of status + playtime.log. False when offline
-/// (the old copy stays).
+/// Removes temp folders of downloads cut off by quitting the menu.
+fn clean_downloads(dir: &Path) {
+    let Ok(entries) = fs::read_dir(dir) else { return };
+    for e in entries.flatten() {
+        let stale = util::mtime(&e.path()).is_some_and(|t| util::now() - t > 600);
+        if stale && e.file_name().to_string_lossy().starts_with(".download.tmp-") {
+            let _ = fs::remove_dir_all(e.path());
+        }
+    }
+}
+
+/// Refreshes the local copy of status, playtime.log and achievements.txt (a file Store doesn't
+/// have is left as it was). False only when Store couldn't be reached.
 pub fn refresh(p: &Paths) -> bool {
     let _ = fs::create_dir_all(&p.remote);
-    let status = download(&format!("{STORE_DIR}/status"), &p.remote).is_some();
-    let log = download(&format!("{STORE_DIR}/playtime.log"), &p.remote).is_some();
-    status || log
+    clean_downloads(&p.remote);
+    // In parallel: each CLI call takes ~15 s however small the file.
+    let results: Vec<Fetch> = std::thread::scope(|scope| {
+        let jobs: Vec<_> = ["status", "playtime.log", "achievements.txt"]
+            .iter()
+            .map(|f| scope.spawn(move || download(&format!("{STORE_DIR}/{f}"), &p.remote)))
+            .collect();
+        jobs.into_iter().map(|j| j.join().unwrap_or(Fetch::Failed)).collect()
+    });
+    results.iter().any(|r| !matches!(r, Fetch::Failed))
 }
 
 /// Downloads the latest backup the desktop uploaded into ~/gta6/save-backups.
@@ -104,8 +150,9 @@ pub fn download_latest(p: &Paths, r: &Remote) -> String {
         return format!("Ya tienes la última: {name}");
     }
     let _ = fs::create_dir_all(&p.backups);
+    clean_downloads(&p.backups);
     match download(&format!("{STORE_DIR}/saves/{name}"), &p.backups) {
-        Some(file) => {
+        Fetch::Got(file) => {
             let valid = Command::new("tar")
                 .arg("tzf")
                 .arg(&file)
@@ -120,7 +167,8 @@ pub fn download_latest(p: &Paths, r: &Remote) -> String {
                 "La copia descargada estaba dañada; borrada".into()
             }
         }
-        None => "No se pudo descargar (¿sin conexión?)".into(),
+        Fetch::Missing => format!("Store no tiene {name}"),
+        Fetch::Failed => "No se pudo descargar: sin conexión con Store".into(),
     }
 }
 

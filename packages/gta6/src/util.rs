@@ -160,12 +160,13 @@ pub fn fmt_dur(secs: i64) -> String {
 /// Runs a command with stdin closed and output discarded, killing it after
 /// `limit`. None when it couldn't start or timed out.
 pub fn run_with_timeout(cmd: &mut Command, limit: Duration) -> Option<ExitStatus> {
-    let mut child = cmd
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .ok()?;
+    cmd.stdout(Stdio::null()).stderr(Stdio::null());
+    run_with_timeout_keep_output(cmd, limit)
+}
+
+/// Same, leaving stdout/stderr as the caller set them.
+pub fn run_with_timeout_keep_output(cmd: &mut Command, limit: Duration) -> Option<ExitStatus> {
+    let mut child = cmd.stdin(Stdio::null()).spawn().ok()?;
     let start = Instant::now();
     loop {
         match child.try_wait() {
@@ -178,6 +179,15 @@ pub fn run_with_timeout(cmd: &mut Command, limit: Duration) -> Option<ExitStatus
             }
         }
     }
+}
+
+pub fn hostname() -> String {
+    let mut buf = [0u8; 256];
+    if unsafe { libc::gethostname(buf.as_mut_ptr() as *mut libc::c_char, buf.len()) } != 0 {
+        return String::new();
+    }
+    let end = buf.iter().position(|&b| b == 0).unwrap_or(buf.len());
+    String::from_utf8_lossy(&buf[..end]).into_owned()
 }
 
 /// Command output's first line, or "" when it can't run.

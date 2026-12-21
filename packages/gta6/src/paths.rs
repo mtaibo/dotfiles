@@ -28,6 +28,10 @@ pub struct Paths {
     pub backups: PathBuf,
     pub fingerprint: PathBuf,
     pub upload_status: PathBuf,
+    /// What the desktop publishes to Store for the Mac (status file).
+    pub status: PathBuf,
+    /// Store copies of status and playtime.log, on a computer without the game.
+    pub remote: PathBuf,
 }
 
 impl Paths {
@@ -50,6 +54,8 @@ impl Paths {
             lock: state.join("lock"),
             fingerprint: backups.join(".last-fingerprint"),
             upload_status: backups.join(".last-upload"),
+            status: state.join("status"),
+            remote: state.join("remote"),
             home,
             larp,
             data,

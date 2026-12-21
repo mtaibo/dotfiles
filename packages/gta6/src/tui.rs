@@ -2,6 +2,7 @@
 
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom, Write};
+use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use crossterm::cursor::{Hide, MoveTo, Show};
@@ -10,8 +11,10 @@ use crossterm::style::{Attribute, Color, Print, ResetColor, SetAttribute, SetFor
 use crossterm::terminal::{self, Clear, ClearType, EnterAlternateScreen, LeaveAlternateScreen};
 use crossterm::{execute, queue};
 
+use crate::achievements::{self, Kind};
 use crate::game::{self, UnitState};
 use crate::paths::{self, Paths};
+use crate::remote;
 use crate::save;
 use crate::util;
 
@@ -22,6 +25,7 @@ struct Status {
     larp_total: i64,
     last: Option<save::Entry>,
     backup: Option<(i64, bool)>,
+    achievements: Option<achievements::Progress>,
     owner: bool,
 }
 
@@ -40,6 +44,7 @@ impl Status {
             larp_total: save::larp_seconds(p),
             last: save::read_playtime(p).pop(),
             backup,
+            achievements: save::achievement_progress(p),
             owner,
         }
     }
@@ -77,6 +82,7 @@ fn menu_lines(st: &Status, msg: Option<&str>) -> Vec<Line> {
             lines.push(option("2", "Jugar y cerrar terminal"));
             lines.push(option("3", "Guardar partida"));
             lines.push(option("4", "Ver logs en tiempo real"));
+            lines.push(option("5", "Logros"));
             lines.push(option("q", "Salir"));
         }
         _ => {
@@ -96,21 +102,17 @@ fn menu_lines(st: &Status, msg: Option<&str>) -> Vec<Line> {
             }
             lines.push(option("2", "Pasar a segundo plano"));
             lines.push(option("3", "Ver logs en tiempo real"));
+            lines.push(option("4", "Logros"));
             lines.push(option("q", "Salir del menú"));
         }
     }
     lines.push(text(Style::Blank, ""));
     lines.push(text(Style::Info, format!("Horas: {}", util::fmt_dur(st.larp_total))));
     if let Some(e) = &st.last {
-        let date = e.date.get(5..).map(|md| {
-            let (m, d) = md.split_once('-').unwrap_or((md, ""));
-            format!("{d}/{m}")
-        });
-        let shown = if e.larp > 0 { e.larp } else { e.wall };
-        lines.push(text(
-            Style::Dim,
-            format!("Última sesión: {} {} · {}", date.unwrap_or_default(), e.start, util::fmt_dur(shown)),
-        ));
+        lines.push(last_session(e));
+    }
+    if let Some(a) = &st.achievements {
+        lines.push(text(Style::Dim, achievements::fmt_summary(&achievements::summary(a))));
     }
     match st.backup {
         Some((at, up)) => {
@@ -130,6 +132,18 @@ fn menu_lines(st: &Status, msg: Option<&str>) -> Vec<Line> {
         lines.push(text(Style::Accent, m));
     }
     lines
+}
+
+fn last_session(e: &save::Entry) -> Line {
+    let date = e.date.get(5..).map(|md| {
+        let (m, d) = md.split_once('-').unwrap_or((md, ""));
+        format!("{d}/{m}")
+    });
+    let shown = if e.larp > 0 { e.larp } else { e.wall };
+    text(
+        Style::Dim,
+        format!("Última sesión: {} {} · {}", date.unwrap_or_default(), e.start, util::fmt_dur(shown)),
+    )
 }
 
 fn width(s: &str) -> u16 {
@@ -300,13 +314,17 @@ fn busy(out: &mut impl Write, st: &Status, msg: &str) -> io::Result<()> {
     draw(out, &menu_lines(st, Some(msg)))
 }
 
-pub fn run(p: &Paths) -> i32 {
+fn restore_on_panic() {
     let default_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         let _ = execute!(io::stdout(), Show, LeaveAlternateScreen);
         let _ = terminal::disable_raw_mode();
         default_hook(info);
     }));
+}
+
+pub fn run(p: &Paths) -> i32 {
+    restore_on_panic();
     match menu(p) {
         Ok(Exit::Quit) => 0,
         Ok(Exit::CloseTerminal) => {
@@ -400,6 +418,10 @@ fn menu(p: &Paths) -> io::Result<Exit> {
                 logs(&mut out, p)?;
                 last_drawn.clear();
             }
+            (UnitState::Inactive, KeyCode::Char('5')) => {
+                achievements_view(&mut out, &save::achievement_progress(p).unwrap_or_default())?;
+                last_drawn.clear();
+            }
 
             (_, KeyCode::Char('1')) if !st.saving() => {
                 if confirm_stop.is_some() {
@@ -421,6 +443,321 @@ fn menu(p: &Paths) -> io::Result<Exit> {
                 logs(&mut out, p)?;
                 last_drawn.clear();
             }
+            (_, KeyCode::Char('4')) => {
+                achievements_view(&mut out, &save::achievement_progress(p).unwrap_or_default())?;
+                last_drawn.clear();
+            }
+            _ => {}
+        }
+    }
+}
+
+/// A read-only page (the session table). Shows the last lines that fit;
+/// returns on q / Esc.
+fn page(out: &mut impl Write, title: &str, body: &[String]) -> io::Result<()> {
+    let mut redraw = true;
+    loop {
+        if redraw {
+            let (cols, rows) = terminal::size()?;
+            let fit = rows.saturating_sub(2) as usize;
+            let shown = &body[body.len().saturating_sub(fit)..];
+            queue!(
+                out,
+                Clear(ClearType::All),
+                MoveTo(0, 0),
+                SetAttribute(Attribute::Bold),
+                Print(title),
+                SetAttribute(Attribute::Reset),
+                SetAttribute(Attribute::Dim),
+                Print("  ·  q para volver"),
+                SetAttribute(Attribute::Reset)
+            )?;
+            for (i, l) in shown.iter().enumerate() {
+                let l: String = l.chars().take(cols as usize).collect();
+                queue!(out, MoveTo(0, 2 + i as u16), Print(l))?;
+            }
+            out.flush()?;
+            redraw = false;
+        }
+        match event::read()? {
+            Event::Key(k) if k.kind == KeyEventKind::Press => match k.code {
+                KeyCode::Char('q') | KeyCode::Esc | KeyCode::Backspace => return Ok(()),
+                KeyCode::Char('c') if k.modifiers.contains(KeyModifiers::CONTROL) => return Ok(()),
+                _ => {}
+            },
+            Event::Resize(..) => redraw = true,
+            _ => {}
+        }
+    }
+}
+
+fn viewer_lines(r: &remote::Remote, online: bool, msg: Option<&str>) -> Vec<Line> {
+    let mut lines = vec![text(Style::Title, "GTA VI"), text(Style::Blank, "")];
+    if let Some(since) = r.playing_since() {
+        let state = if util::now() - since < 12 * 3600 {
+            format!("● Jugando en el sobremesa desde {}", util::fmt_clock(since))
+        } else {
+            format!("● Jugando en el sobremesa desde {} (sin noticias)", util::fmt_short(since))
+        };
+        lines.push(text(Style::Accent, state));
+        lines.push(text(Style::Blank, ""));
+    }
+    lines.push(option("1", "Ver sesiones"));
+    lines.push(option("2", "Descargar última partida"));
+    lines.push(option("3", "Jugar en remoto (Moonlight)"));
+    lines.push(option("4", "Actualizar"));
+    lines.push(option("5", "Logros"));
+    lines.push(option("q", "Salir"));
+    lines.push(text(Style::Blank, ""));
+    if r.has_data() {
+        lines.push(text(Style::Info, format!("Horas: {}", util::fmt_dur(r.total()))));
+        if let Some(e) = r.entries.last() {
+            lines.push(last_session(e));
+        }
+        if let Some(line) = r.achievement_line() {
+            lines.push(text(Style::Dim, line));
+        }
+        match r.last_backup().and_then(backup_time) {
+            Some(t) => lines.push(text(Style::Dim, format!("Último backup: {t}"))),
+            None => lines.push(text(Style::Dim, "Sin backups en Store")),
+        }
+    } else {
+        lines.push(text(Style::Dim, "El sobremesa aún no ha publicado nada en Store:"));
+        lines.push(text(Style::Dim, "lo hará la próxima vez que juegues allí con el gta6 nuevo"));
+    }
+    let fresh = match (online, r.updated()) {
+        (true, Some(t)) => format!("Datos de Store · el sobremesa los subió el {}", util::fmt_short(t)),
+        (false, Some(t)) => format!("Sin conexión · datos del {}", util::fmt_short(t)),
+        (true, None) => "Conectado a Store".to_string(),
+        (false, None) => "Sin conexión con Store".to_string(),
+    };
+    lines.push(text(Style::Dim, fresh));
+    if let Some(m) = msg {
+        lines.push(text(Style::Blank, ""));
+        lines.push(text(Style::Accent, m));
+    }
+    lines
+}
+
+/// "gta6-save-20261221-170955.tar.gz" → "21/12 17:09".
+fn backup_time(name: &str) -> Option<String> {
+    let stamp = name.strip_prefix("gta6-save-")?.strip_suffix(".tar.gz")?;
+    let (date, time) = stamp.split_once('-')?;
+    if date.len() != 8 || time.len() < 4 {
+        return None;
+    }
+    Some(format!("{}/{} {}:{}", &date[6..8], &date[4..6], &time[0..2], &time[2..4]))
+}
+
+pub fn run_viewer(p: &Paths) -> i32 {
+    restore_on_panic();
+    match viewer(p) {
+        Ok(()) => 0,
+        Err(e) => {
+            eprintln!("gta6: {e}");
+            1
+        }
+    }
+}
+
+/// What a background Store job sends back: whether Store answered, and a
+/// message for the menu.
+type JobResult = (bool, Option<String>);
+
+/// Runs Store work on a thread so the menu keeps answering keys (q
+/// included) while the CLI talks to Store.
+fn spawn_job(tx: &mpsc::Sender<JobResult>, download: bool) {
+    let tx = tx.clone();
+    std::thread::spawn(move || {
+        let p = Paths::new();
+        let online = remote::refresh(&p);
+        let msg = if download {
+            Some(remote::download_latest(&p, &remote::load(&p)))
+        } else if online {
+            None
+        } else {
+            Some("Sin conexión con Store".to_string())
+        };
+        let _ = tx.send((online, msg));
+    });
+}
+
+fn viewer(p: &Paths) -> io::Result<()> {
+    let _screen = Screen::enter()?;
+    let mut out = io::stdout();
+    let mut r = remote::load(p);
+    let mut online = true;
+    let (tx, rx) = mpsc::channel::<JobResult>();
+    spawn_job(&tx, false);
+    let mut busy: Option<&str> = Some("Actualizando desde Store…");
+    let mut msg: Option<(String, Instant)> = None;
+    let mut last_drawn: Vec<String> = vec![];
+    let mut last_size = (0, 0);
+    loop {
+        if let Ok((ok, m)) = rx.try_recv() {
+            online = ok;
+            r = remote::load(p);
+            busy = None;
+            msg = m.map(|m| (m, Instant::now()));
+        }
+        if msg.as_ref().is_some_and(|(_, t)| t.elapsed() > Duration::from_secs(8)) {
+            msg = None;
+        }
+        let shown = busy.map(str::to_string).or_else(|| msg.as_ref().map(|(m, _)| m.clone()));
+        let lines = viewer_lines(&r, online, shown.as_deref());
+        let key: Vec<String> = lines.iter().map(|(_, k, t)| format!("{k}{t}")).collect();
+        let size = terminal::size()?;
+        if key != last_drawn || size != last_size {
+            draw(&mut out, &lines)?;
+            last_drawn = key;
+            last_size = size;
+        }
+        if !event::poll(Duration::from_millis(100))? {
+            continue;
+        }
+        let Event::Key(k) = event::read()? else { continue };
+        if k.kind != KeyEventKind::Press {
+            continue;
+        }
+        if k.code == KeyCode::Char('c') && k.modifiers.contains(KeyModifiers::CONTROL) {
+            return Ok(());
+        }
+        match k.code {
+            KeyCode::Char('q') | KeyCode::Esc => return Ok(()),
+            KeyCode::Char('1') => {
+                let mut body: Vec<String> = r.entries.iter().map(save::fmt_entry).collect();
+                if body.is_empty() {
+                    body.push("Todavía no hay sesiones.".into());
+                }
+                page(&mut out, "Sesiones", &body)?;
+                last_drawn.clear();
+            }
+            KeyCode::Char(c @ ('2' | '4')) if busy.is_none() => {
+                spawn_job(&tx, c == '2');
+                busy = Some(if c == '2' { "Descargando la última partida…" } else { "Actualizando desde Store…" });
+                msg = None;
+            }
+            KeyCode::Char('5') => {
+                achievements_view(&mut out, &r.progress.clone().unwrap_or_default())?;
+                last_drawn.clear();
+            }
+            KeyCode::Char('3') => {
+                let m = match remote::moonlight() {
+                    Ok(()) => format!("Abriendo Moonlight · {}", remote::MOONLIGHT_APP),
+                    Err(e) => e,
+                };
+                msg = Some((m, Instant::now()));
+            }
+            _ => {}
+        }
+    }
+}
+
+fn bar(percent: u8, cells: usize) -> String {
+    let full = (percent as usize * cells + 50) / 100;
+    format!("{}{}", "█".repeat(full), "░".repeat(cells - full.min(cells)))
+}
+
+fn cut(s: &str, max: usize) -> String {
+    if s.chars().count() <= max {
+        s.to_string()
+    } else {
+        let mut t: String = s.chars().take(max.saturating_sub(1)).collect();
+        t.push('…');
+        t
+    }
+}
+
+/// The achievements screen: a summary and every achievement with a short
+/// description under its name. Scrolls with the arrows, j/k, PgUp/PgDn.
+fn achievements_view(out: &mut impl Write, progress: &achievements::Progress) -> io::Result<()> {
+    let rows = achievements::rows(progress);
+    let s = achievements::summary(progress);
+    let summary = format!("{}/{} · {}/{} G", s.done, s.total, s.points, s.points_total);
+    // Points and rarity right-aligned in one column, so the bars line up.
+    let col = rows.iter().map(|r| r.right.chars().count()).max().unwrap_or(0);
+    let mut top = 0usize;
+    loop {
+        let (cols, height) = terminal::size()?;
+        let body = height.saturating_sub(4) as usize;
+        let max_top = rows.len().saturating_sub(body);
+        top = top.min(max_top);
+        let w = (cols as usize).min(78);
+        let x = (cols as usize - w) / 2;
+
+        queue!(out, Clear(ClearType::All), MoveTo(x as u16, 0))?;
+        queue!(out, SetAttribute(Attribute::Bold), Print("Logros"), SetAttribute(Attribute::Reset))?;
+        queue!(out, Print("  "), SetForegroundColor(Color::Cyan), Print(&summary), ResetColor)?;
+        let hint = "↑↓ mover · q volver";
+        let hx = (x + w).saturating_sub(hint.chars().count());
+        if hx > x + 10 + summary.chars().count() {
+            queue!(out, MoveTo(hx as u16, 0), SetAttribute(Attribute::Dim), Print(hint), SetAttribute(Attribute::Reset))?;
+        }
+
+        for (i, r) in rows.iter().skip(top).take(body).enumerate() {
+            let y = (2 + i) as u16;
+            let points = format!("{:>col$}", r.right);
+            let right = match r.percent {
+                Some(p) => format!("{} {p:>3} %   {points}", bar(p, 10)),
+                None if r.right.is_empty() => String::new(),
+                None => points.clone(),
+            };
+            let right_w = right.chars().count();
+            let left = cut(&r.left, w.saturating_sub(right_w + 2));
+            queue!(out, MoveTo(x as u16, y))?;
+            match r.kind {
+                Kind::Header => queue!(
+                    out,
+                    SetForegroundColor(Color::Magenta),
+                    SetAttribute(Attribute::Bold),
+                    Print(&left),
+                    SetAttribute(Attribute::Reset),
+                    ResetColor
+                )?,
+                Kind::Done => queue!(out, SetForegroundColor(Color::Green), Print(&left), ResetColor)?,
+                Kind::Progress => queue!(out, SetForegroundColor(Color::Cyan), Print(&left), ResetColor)?,
+                Kind::Locked => queue!(out, Print(&left))?,
+                Kind::Desc => queue!(out, SetAttribute(Attribute::Dim), Print(&left), SetAttribute(Attribute::Reset))?,
+                Kind::Blank => {}
+            }
+            if !right.is_empty() {
+                let rx = (x + w).saturating_sub(right_w) as u16;
+                queue!(out, MoveTo(rx, y))?;
+                if let Some(p) = r.percent {
+                    let b = bar(p, 10);
+                    queue!(
+                        out,
+                        SetForegroundColor(Color::Cyan),
+                        Print(&b),
+                        Print(format!(" {p:>3} %")),
+                        ResetColor,
+                        SetAttribute(Attribute::Dim),
+                        Print(format!("   {points}")),
+                        SetAttribute(Attribute::Reset)
+                    )?;
+                } else {
+                    queue!(out, SetAttribute(Attribute::Dim), Print(&right), SetAttribute(Attribute::Reset))?;
+                }
+            }
+        }
+        if top < max_top {
+            let more = "▼ más abajo";
+            queue!(out, MoveTo(x as u16, height.saturating_sub(1)), SetAttribute(Attribute::Dim), Print(more), SetAttribute(Attribute::Reset))?;
+        }
+        out.flush()?;
+
+        match event::read()? {
+            Event::Key(k) if k.kind == KeyEventKind::Press => match k.code {
+                KeyCode::Char('q') | KeyCode::Esc | KeyCode::Backspace => return Ok(()),
+                KeyCode::Char('c') if k.modifiers.contains(KeyModifiers::CONTROL) => return Ok(()),
+                KeyCode::Up | KeyCode::Char('k') => top = top.saturating_sub(1),
+                KeyCode::Down | KeyCode::Char('j') => top = (top + 1).min(max_top),
+                KeyCode::PageUp => top = top.saturating_sub(body),
+                KeyCode::PageDown | KeyCode::Char(' ') => top = (top + body).min(max_top),
+                KeyCode::Home | KeyCode::Char('g') => top = 0,
+                KeyCode::End | KeyCode::Char('G') => top = max_top,
+                _ => {}
+            },
             _ => {}
         }
     }

@@ -16,6 +16,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
+use crate::achievements;
 use crate::paths::{Paths, UNIT};
 use crate::save::{self, Session};
 use crate::util;
@@ -60,6 +61,12 @@ fn find_install(p: &Paths) -> Result<(PathBuf, PathBuf), String> {
         .find(|a| a.join("linux/run.sh").is_file())
         .ok_or("larp run.sh not found in ~/gta6 or /mnt/shared/gta6")?;
     Ok((exe, app))
+}
+
+/// Whether this computer has the game (the desktop) or can only look at
+/// what the desktop published to Store (the Mac).
+pub fn installed(p: &Paths) -> bool {
+    find_install(p).is_ok()
 }
 
 fn set_default(key: &str, value: &str) {
@@ -183,6 +190,57 @@ pub fn stop() -> Result<(), String> {
         Ok(())
     } else {
         Err("No se pudo parar el juego".into())
+    }
+}
+
+/// Watches larp's achievements.txt while playing (larp rewrites it when a
+/// percentage goes up) and notifies each achievement that reaches 100 %.
+struct Trophies {
+    path: PathBuf,
+    defs: Vec<achievements::Def>,
+    seen: achievements::Progress,
+    mtime: Option<i64>,
+    last: Instant,
+}
+
+impl Trophies {
+    fn new(p: &Paths) -> Self {
+        let path = p.title.join("achievements.txt");
+        Trophies {
+            seen: achievements::read(&path).unwrap_or_default(),
+            mtime: util::mtime(&path),
+            defs: achievements::defs(),
+            last: Instant::now(),
+            path,
+        }
+    }
+
+    fn check(&mut self, log: &mut fs::File) {
+        if self.last.elapsed() < Duration::from_secs(2) {
+            return;
+        }
+        self.last = Instant::now();
+        let mtime = util::mtime(&self.path);
+        if mtime == self.mtime {
+            return;
+        }
+        self.mtime = mtime;
+        let Some(now) = achievements::read(&self.path) else { return };
+        for d in achievements::newly_done(&self.seen, &now, &self.defs) {
+            let _ = writeln!(log, "gta6: achievement unlocked: {} ({} G)", d.name, d.points);
+            let _ = util::run_with_timeout(
+                Command::new("notify-send").args([
+                    "-a",
+                    "GTA VI",
+                    "-i",
+                    "trophy-gold",
+                    &format!("🏆 {}", d.name),
+                    &format!("{} · {} G", d.desc, d.points),
+                ]),
+                Duration::from_secs(5),
+            );
+        }
+        self.seen = now;
     }
 }
 
@@ -346,7 +404,15 @@ pub fn supervise(p: &Paths, args: &[String]) -> i32 {
             Ok(mut child) => {
                 session.phase = "running".into();
                 let _ = save::write_session(p, &session);
+                // Tell Store (and the Mac) we're playing, without delaying
+                // the game. Joined below so it can't land after the final
+                // "not running" status.
+                let publisher = {
+                    let p = Paths::new();
+                    std::thread::spawn(move || save::publish_status(&p, Some(start)))
+                };
                 let group = child.id() as i32;
+                let mut trophies = Trophies::new(p);
                 let mut stop_at: Option<Instant> = None;
                 let mut termed = false;
                 let status = loop {
@@ -355,6 +421,7 @@ pub fn supervise(p: &Paths, args: &[String]) -> i32 {
                         Ok(None) => {}
                         Err(_) => break None,
                     }
+                    trophies.check(&mut log);
                     if STOP.load(Ordering::SeqCst) && stop_at.is_none() {
                         stop_at = Some(Instant::now());
                         close_window(&mut log);
@@ -370,6 +437,7 @@ pub fn supervise(p: &Paths, args: &[String]) -> i32 {
                     }
                     sleep(Duration::from_millis(250));
                 };
+                let _ = publisher.join();
                 match (stop_at.is_some(), status) {
                     (true, _) => "stopped".to_string(),
                     (false, Some(s)) if s.code() == Some(0) => "exit 0".to_string(),
