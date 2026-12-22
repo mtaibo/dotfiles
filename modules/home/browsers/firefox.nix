@@ -1,8 +1,14 @@
-{ pkgs, lib, ... }:
+{ pkgs, pkgsUnstable, lib, ... }:
 with lib;
 {
-  programs.firefox = mkIf pkgs.stdenv.hostPlatform.isLinux {
+  programs.firefox = {
     enable = true;
+    # From unstable: on macOS the page area only turns to glass on newer
+    # releases. The Mac installs its own build (modules/darwin/firefox.nix).
+    package = mkIf pkgs.stdenv.hostPlatform.isLinux (pkgsUnstable.firefox.override {
+      extraPrefsFiles = [ ../../../assets/firefox/favorites-button.js ];
+      extraAutoConfig = ''pref("general.config.sandbox_enabled", false);'';
+    });
 
     policies = {
       DisableTelemetry = true;
@@ -13,7 +19,7 @@ with lib;
       OfferToSaveLoginsDefault = false;
       PasswordManagerEnabled = false;
 
-      ShowHomeButton = false;
+      ShowHomeButton = true;
       HomepageUrl = "about:blank";
       HomepageStartPage = "none";
       NewTabPage = false;
@@ -22,6 +28,9 @@ with lib;
       OverridePostUpdatePage = "";
       HardwareAcceleration = true;
       BackgroundMode = false;
+      # Nix picks the version (and the theme is tagged per release), so Firefox
+      # must not update itself.
+      DisableAppUpdate = true;
 
       ExtensionSettings = {
         "uBlock0@raymondhill.net" = {
@@ -45,12 +54,33 @@ with lib;
         "browser.aboutConfig.showWarning" = false;
         "media.ffmpeg.vaapi.enabled" = true;
         "extensions.pocket.enabled" = false;
-        "layout.css.devPixelsPerPx" = "1.2";
-        "browser.toolbars.bookmarks.visibility" = "never";
-        # Minimal chrome: no Firefox View, account or extensions buttons, and no
-        # tab strip while only one tab is open.
+        # The Mac keeps its Retina scale.
+        "layout.css.devPixelsPerPx" = mkIf pkgs.stdenv.hostPlatform.isLinux "1.2";
+        # The toolbar, set here so it's the same everywhere: home first, and a
+        # star right after the address bar that shows the favourites (the
+        # bookmarks toolbar), like Safari (assets/firefox/favorites-button.js).
+        "browser.uiCustomization.state" = builtins.toJSON {
+          placements = {
+            nav-bar = [
+              "home-button" "back-button" "forward-button" "stop-reload-button"
+              "urlbar-container" "favorites-button"
+              "downloads-button" "unified-extensions-button"
+            ];
+            TabsToolbar = [ "tabbrowser-tabs" "new-tab-button" "alltabs-button" ];
+            PersonalToolbar = [ "personal-bookmarks" ];
+            unified-extensions-area = [ "ublock0_raymondhill_net-browser-action" ];
+            widget-overflow-fixed-list = [ ];
+            vertical-tabs = [ ];
+          };
+          seen = [ "ublock0_raymondhill_net-browser-action" "developer-button" ];
+          dirtyAreaCache = [ "nav-bar" "TabsToolbar" "PersonalToolbar" "unified-extensions-area" ];
+          currentVersion = 28;
+          newElementCount = 0;
+        };
+        # Minimal chrome: no Firefox View or extensions buttons, and no tab
+        # strip while only one tab is open. Sync stays in the ≡ menu.
         "browser.tabs.firefox-view" = false;
-        "identity.fxaccounts.enabled" = false;
+        "identity.fxaccounts.enabled" = true;
         "gnomeTheme.hideSingleTab" = true;
         "gnomeTheme.hideUnifiedExtensions" = true;
         # Lets pages without a background (the new tab) show the glass behind.

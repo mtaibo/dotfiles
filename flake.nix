@@ -32,9 +32,10 @@
       inputs.nixpkgs.follows = "nixpkgs";
       inputs.firefox-gnome-theme.follows = "firefox-gnome-theme";
     };
-    # Tagged per Firefox release; bump the tag when Firefox's major version changes.
+    # Tagged per Firefox release; bump the tag with Firefox (nixpkgs-unstable,
+    # see modules/home/browsers/firefox.nix).
     firefox-gnome-theme = {
-      url = "github:rafaelmardojai/firefox-gnome-theme/v150";
+      url = "github:rafaelmardojai/firefox-gnome-theme/v157.1";
       flake = false;
     };
   };

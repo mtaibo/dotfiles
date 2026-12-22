@@ -142,16 +142,16 @@
     "firefox-gnome-theme": {
       "flake": false,
       "locked": {
-        "lastModified": 1779670703,
-        "narHash": "sha256-UdfMivNMwCCqQsYDg5pSz8X2IOaOrIZLIIy+Bg3CO2o=",
+        "lastModified": 1791814607,
+        "narHash": "sha256-mg4JrSm2ym4dXyLeBS7/4/G7aLg0bxssTjEaJXymHrE=",
         "owner": "rafaelmardojai",
         "repo": "firefox-gnome-theme",
-        "rev": "942159e73e40bf785816f7f1f5feed9ef3d7c8f9",
+        "rev": "6e601878f094b835c376a4db2cd91984d1a21b12",
         "type": "github"
       },
       "original": {
         "owner": "rafaelmardojai",
-        "ref": "v150",
+        "ref": "v157.1",
         "repo": "firefox-gnome-theme",
         "type": "github"
       }
