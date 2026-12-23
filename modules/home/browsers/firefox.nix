@@ -6,7 +6,9 @@ with lib;
     # From unstable: on macOS the page area only turns to glass on newer
     # releases. The Mac installs its own build (modules/darwin/firefox.nix).
     package = mkIf pkgs.stdenv.hostPlatform.isLinux (pkgsUnstable.firefox.override {
-      extraPrefsFiles = [
+      # Through writeText: a bare path loses its store context in the wrapper
+      # and the builder sandbox cannot see the flake source.
+      extraPrefsFiles = map (f: pkgs.writeText (baseNameOf f) (builtins.readFile f)) [
         ../../../assets/firefox/favorites-button.js
         ../../../assets/firefox/glass-tabs.js
       ];
