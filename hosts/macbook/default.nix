@@ -51,7 +51,10 @@ in {
     migueltaibo ALL=(root) NOPASSWD: /usr/bin/pmset disablesleep 0, /usr/bin/pmset disablesleep 1
   '';
 
-  imports = [ ../../modules/darwin/batt.nix ];
+  imports = [
+    ../../modules/darwin/batt.nix
+    ../../modules/darwin/nix-cleanup.nix
+  ];
 
   environment.systemPackages = with pkgs; [
     git
