@@ -13,21 +13,15 @@ let
     [ "${theme}/" ] [ "firefox-gnome-theme/" ]
     config.programs.firefox.profiles.default.userContent);
   # Mozilla's app with the favourites button's autoconfig script inside
-  # (assets/firefox/favorites-button.js), signed again locally because the
-  # change breaks Mozilla's seal on the bundle. A local signature can't carry
-  # Mozilla's app id or the system passkeys entitlement (macOS kills it at
-  # launch), so it keeps only the others.
+  # (assets/firefox/favorites-button.js), left with Mozilla's signature. The
+  # two added files break the seal on its resources, but macOS still opens it
+  # (it isn't quarantined) and keeps what only that signature brings: the
+  # passkeys entitlement and access to ~/Library/Application Support/Firefox,
+  # which macOS ties to Mozilla's team. Signing it again locally loses both
+  # (no passkeys, and "Close Firefox" on every start), and so does touching
+  # Info.plist, which the executable's signature covers (macOS won't open it).
   firefoxApp = let
     unwrapped = pkgsUnstable.firefox-bin-unwrapped;
-    entitlements = pkgs.writeText "firefox.entitlements" (lib.generators.toPlist { escape = true; } {
-      "com.apple.security.cs.allow-jit" = true;
-      "com.apple.security.cs.disable-library-validation" = true;
-      "com.apple.security.device.audio-input" = true;
-      "com.apple.security.device.camera" = true;
-      "com.apple.security.device.usb" = true;
-      "com.apple.security.personal-information.location" = true;
-      "com.apple.security.smartcard" = true;
-    });
   in pkgs.runCommand "firefox-${unwrapped.version}" { } ''
     mkdir -p $out/Applications
     cp -R ${unwrapped}/Applications/Firefox.app $out/Applications/
@@ -41,7 +35,6 @@ let
     EOF
     { echo "// First line must be a comment"; cat ${../../assets/firefox/favorites-button.js}; } \
       > $app/Contents/Resources/mozilla.cfg
-    /usr/bin/codesign --force --sign - --entitlements ${entitlements} $app
   '';
 in {
   imports = [
@@ -54,7 +47,19 @@ in {
   # the Dock macOS sees two copies and Firefox refuses to start ("Close
   # Firefox"). Home Manager would wrap it the same way, so it only writes the
   # profile and the policies (macOS defaults, org.mozilla.firefox).
-  programs.firefox.package = null;
+  programs.firefox = {
+    package = null;
+    # Passwords and passkeys come from the Mac's Keychain (Passwords app):
+    # passkeys through macOS itself, passwords through Apple's add-on, which
+    # talks to the Passwords app through the bridge macOS ships
+    # (/Library/Application Support/Mozilla/NativeMessagingHosts).
+    policies.ExtensionSettings."password-manager-firefox-extension@apple.com" = {
+      install_url = "https://addons.mozilla.org/firefox/downloads/latest/icloud-passwords/latest.xpi";
+      installation_mode = "force_installed";
+      default_area = "navbar";
+      private_browsing = true;
+    };
+  };
   home.packages = [ firefoxApp ];
 
   # Mozilla's build gives each install its own profile and, on first start,

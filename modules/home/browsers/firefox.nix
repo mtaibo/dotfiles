@@ -80,6 +80,10 @@ with lib;
         # Minimal chrome: no Firefox View or extensions buttons, and no tab
         # strip while only one tab is open. Sync stays in the ≡ menu.
         "browser.tabs.firefox-view" = false;
+        # The favourites bar starts closed; the star opens it.
+        "browser.toolbars.bookmarks.visibility" = "never";
+        # Its button is hidden (firefox-theme.nix), so it doesn't offer either.
+        "browser.translations.automaticallyPopup" = false;
         "identity.fxaccounts.enabled" = true;
         "gnomeTheme.hideSingleTab" = true;
         "gnomeTheme.hideUnifiedExtensions" = true;
@@ -93,34 +97,14 @@ with lib;
         "browser.newtabpage.activity-stream.feeds.section.highlights" = false;
       };
 
+      # Imported on every start, so this list is all there is: none for now.
       bookmarks = {
         force = true;
         settings = [
           {
             name = "Bookmarks Toolbar";
             toolbar = true;
-            bookmarks = [
-              {
-                name = "GitHub";
-                url = "https://github.com/mtaibo";
-              }
-              {
-                name = "TPHome";
-                url = "http://tp.home";
-              }
-              {
-                name = "Claude";
-                url = "https://claude.ai/new";
-              }
-              {
-                name = "Gemini";
-                url = "https://gemini.google.com";
-              }
-              {
-                name = "YouTube";
-                url = "https://youtube.com";
-              }
-            ];
+            bookmarks = [ ];
           }
         ];
       };

@@ -36,8 +36,19 @@ in {
       #firefox-view-button { display: none !important; }
       /* No line between the toolbar and the page: the glass runs on. */
       #navigator-toolbox { border-bottom: 0 !important; }
-      /* No search engine switcher at the start of the address bar. */
+      /* No search engine switcher at the start of the address bar. It was what
+         kept typed text off the edge, so the text gets that room back. */
       #urlbar-searchmode-switcher, #urlbar .searchmode-switcher { display: none !important; }
+      #urlbar[pageproxystate="invalid"] #urlbar-input { padding-inline-start: 8px !important; }
+      /* No translate button in the address bar. */
+      #translations-button { display: none !important; }
+      /* With a single tab the theme hides the tab, but the tab strip below the
+         toolbar keeps its height and leaves an empty band above the page. */
+      @media -moz-pref("gnomeTheme.hideSingleTab") {
+        :root:not([customizing]) #TabsToolbar:not(:has(tab:not([hidden]) ~ tab:not([hidden]))):not(:has(tab[pinned]:not([hidden]))):not(:has(tab-group)) {
+          visibility: collapse !important;
+        }
+      }
       /* The address bar's results get a solid surface again: the theme paints
          it on .urlbarView-body-outer, which Firefox 159 no longer has. */
       #urlbar .urlbarView {
@@ -53,8 +64,13 @@ in {
       #PersonalToolbar { background: transparent !important; padding-block: 2px 6px !important; }
       #PlacesToolbarItems { justify-content: center !important; }
       #PersonalToolbar #import-button, #PersonalToolbar #OtherBookmarks { display: none !important; }
-      /* No minimise/maximise/close buttons: Hyprland tiles windows, and kitty hides them on the Mac too. */
-      .titlebar-buttonbox-container { visibility: collapse !important; }
+      /* Nor the hint it shows while there are no favourites. */
+      #personal-toolbar-empty { display: none !important; }
+      /* No minimise/maximise/close buttons: Hyprland tiles windows, and kitty hides them on the Mac too.
+         display, not visibility: a collapsed box still counts 16px when Firefox
+         checks whether the toolbar fits, so home and the favourites star would
+         sit in the overflow menu for good. */
+      .titlebar-buttonbox-container { display: none !important; }
     '';
     userContent = lib.mkAfter ''
       @-moz-document url("about:blank"), url("about:newtab"), url("about:home") {
