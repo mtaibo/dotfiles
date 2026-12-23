@@ -6,7 +6,10 @@ with lib;
     # From unstable: on macOS the page area only turns to glass on newer
     # releases. The Mac installs its own build (modules/darwin/firefox.nix).
     package = mkIf pkgs.stdenv.hostPlatform.isLinux (pkgsUnstable.firefox.override {
-      extraPrefsFiles = [ ../../../assets/firefox/favorites-button.js ];
+      extraPrefsFiles = [
+        ../../../assets/firefox/favorites-button.js
+        ../../../assets/firefox/glass-tabs.js
+      ];
       extraAutoConfig = ''pref("general.config.sandbox_enabled", false);'';
     });
 
@@ -87,7 +90,8 @@ with lib;
         "identity.fxaccounts.enabled" = true;
         "gnomeTheme.hideSingleTab" = true;
         "gnomeTheme.hideUnifiedExtensions" = true;
-        # Lets pages without a background (the new tab) show the glass behind.
+        # Lets the page area show the glass behind; assets/firefox/glass-tabs.js
+        # keeps it to blank tabs, so sites without a background stay readable.
         "browser.tabs.allow_transparent_browser" = true;
         "browser.newtabpage.enabled" = false;
         "browser.newtabpage.activity-stream.showSearch" = false;

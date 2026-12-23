@@ -12,14 +12,15 @@ let
   userContent = pkgs.writeText "userContent.css" (builtins.replaceStrings
     [ "${theme}/" ] [ "firefox-gnome-theme/" ]
     config.programs.firefox.profiles.default.userContent);
-  # Mozilla's app with the favourites button's autoconfig script inside
-  # (assets/firefox/favorites-button.js), left with Mozilla's signature. The
-  # two added files break the seal on its resources, but macOS still opens it
-  # (it isn't quarantined) and keeps what only that signature brings: the
-  # passkeys entitlement and access to ~/Library/Application Support/Firefox,
-  # which macOS ties to Mozilla's team. Signing it again locally loses both
-  # (no passkeys, and "Close Firefox" on every start), and so does touching
-  # Info.plist, which the executable's signature covers (macOS won't open it).
+  # Mozilla's app with our autoconfig scripts inside (assets/firefox: the
+  # favourites button, and the glass kept to blank tabs), left with Mozilla's
+  # signature. The two added files break the seal on its resources, but macOS
+  # still opens it (it isn't quarantined) and keeps what only that signature
+  # brings: the passkeys entitlement and access to
+  # ~/Library/Application Support/Firefox, which macOS ties to Mozilla's team.
+  # Signing it again locally loses both (no passkeys, and "Close Firefox" on
+  # every start), and so does touching Info.plist, which the executable's
+  # signature covers (macOS won't open it).
   firefoxApp = let
     unwrapped = pkgsUnstable.firefox-bin-unwrapped;
   in pkgs.runCommand "firefox-${unwrapped.version}" { } ''
@@ -33,7 +34,7 @@ let
     pref("general.config.obscure_value", 0);
     pref("general.config.sandbox_enabled", false);
     EOF
-    { echo "// First line must be a comment"; cat ${../../assets/firefox/favorites-button.js}; } \
+    { echo "// First line must be a comment"; cat ${../../assets/firefox/favorites-button.js} ${../../assets/firefox/glass-tabs.js}; } \
       > $app/Contents/Resources/mozilla.cfg
   '';
 in {

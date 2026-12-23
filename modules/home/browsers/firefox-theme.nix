@@ -15,9 +15,10 @@ in {
   # mkAfter keeps these below the theme's @import lines.
   programs.firefox.profiles.default = {
     # Glass like kitty: the window itself is the terminal's background at its
-    # opacity and everything on top is see-through, so the toolbar and pages
-    # without a background (the new tab) show the blurred desktop. Hyprland
-    # needs an opacity rule for it (see modules/home/desktop/hyprland.nix).
+    # opacity and everything on top is see-through, so the toolbar and blank
+    # tabs show the blurred desktop (websites don't, see
+    # assets/firefox/glass-tabs.js). Hyprland needs an opacity rule for it (see
+    # modules/home/desktop/hyprland.nix).
     userChrome = lib.mkAfter ''
       :root, #main-window {
         appearance: none !important;
