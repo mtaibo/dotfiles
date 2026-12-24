@@ -1,4 +1,4 @@
-{ lib, ... }: {
+{ lib, pkgs, ... }: {
   imports = [
     ../../modules/home
     ../../modules/darwin/blender.nix
@@ -37,10 +37,43 @@
         user = "migueltaibo";
         identityFile = "~/.ssh/tphome";
       };
+      # Over Tailscale (MagicDNS); sshd on the desktop only listens there.
+      "desktop" = {
+        hostname = "desktop";
+        user = "migueltaibo";
+        identityFile = "~/.ssh/tphome";
+      };
       "fic" = {
         hostname = "10.11.28.50";
         user = "miguel.taibo.perez@udc.es";
       };
     };
   };
+
+  # `desktop on [miguel|pablo]` / `off` / `status`: the NixOS desktop from
+  # anywhere. `on` wakes it through tphome in remote mode (that user logged in,
+  # monitor and local keyboard off; brain: projects/dotfiles/remote-gaming-plan.md).
+  home.packages = [
+    (pkgs.writeShellScriptBin "desktop" ''
+      set -u
+      up() { /usr/bin/nc -z -G 2 desktop 47989 >/dev/null 2>&1; }
+      case "''${1:-status}" in
+        on)
+          if up; then echo "El sobremesa ya está encendido."; exit 0; fi
+          ssh tphome "~/.nix-profile/bin/wol desktop ''${2:-miguel}" >/dev/null || exit 1
+          printf "Encendiendo el sobremesa"
+          for _ in $(seq 60); do
+            if up; then printf "\nListo: Sunshine responde en desktop.\n"; exit 0; fi
+            printf "."; sleep 3
+          done
+          printf "\nNo responde tras 3 min (¿BIOS sin Wake on LAN, o Tailscale?).\n"; exit 1 ;;
+        off)
+          up || { echo "El sobremesa ya está apagado."; exit 0; }
+          ssh desktop systemctl poweroff && echo "Apagando el sobremesa." ;;
+        status)
+          if up; then echo "Encendido."; else echo "Apagado (o sin conexión)."; fi ;;
+        *) echo "uso: desktop on [miguel|pablo] | off | status" >&2; exit 2 ;;
+      esac
+    '')
+  ];
 }

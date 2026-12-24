@@ -37,18 +37,48 @@
     docker-compose
     pkgs.opencode
     pkgs.dnsmasq
-    # `wol desktop`: wakes the desktop from anywhere (`ssh tphome wol desktop`).
+    # `wol desktop [user]`: wakes the desktop from anywhere
+    # (`ssh tphome ~/.nix-profile/bin/wol desktop pablo`; non-interactive SSH
+    # has no Home Manager PATH here) in remote mode: it logs that user in on
+    # its own, with the monitor and the local keyboard and mouse off
+    # (modules/nixos/desktop/remote-play.nix). The desktop reads the record
+    # from remote-play-wake below; each record is used once, within 10 min.
     (pkgs.writeShellScriptBin "wol" ''
+      set -eu
+      usage() { echo "usage: wol [desktop] [miguel|pablo]" >&2; exit 2; }
       case "''${1:-desktop}" in
         desktop) mac=74:56:3c:2b:f6:5a ;;
-        *) echo "usage: wol [desktop]" >&2; exit 2 ;;
+        *) usage ;;
       esac
+      case "''${2:-miguel}" in
+        miguel|migueltaibo) user=migueltaibo ;;
+        pablo|pablotaibo) user=pablotaibo ;;
+        *) usage ;;
+      esac
+      state="$HOME/.local/state/remote-play"
+      mkdir -p "$state"
+      printf '%s %s\n' "$user" "$(date +%s)" > "$state/wake.tmp"
+      mv "$state/wake.tmp" "$state/wake"
       ${pkgs.wakeonlan}/bin/wakeonlan -i 192.168.1.255 "$mac"
     '')
     valgrind
     pkgsUnstable.claude-code
     pkgsUnstable.antigravity-cli
   ];
+
+  # Serves the last `wol` record (`<user> <unix time>`) read-only on the LAN, at
+  # http://192.168.1.160:8770/wake, for the desktop to read before its login screen.
+  systemd.user.services.remote-play-wake = {
+    Unit.Description = "Remote-play wake record for the desktop";
+    Service = {
+      ExecStartPre = "${pkgs.coreutils}/bin/mkdir -p %h/.local/state/remote-play";
+      ExecStart = "${pkgs.python3}/bin/python3 -m http.server 8770 --bind 192.168.1.160 --directory %h/.local/state/remote-play";
+      # Also retries until the LAN address is up after a boot.
+      Restart = "always";
+      RestartSec = 5;
+    };
+    Install.WantedBy = [ "default.target" ];
+  };
 
   home.file.".hushlogin".text = "";
   home.file.".config/opencode/opencode.json".source = ../../assets/opencode/opencode.json;

@@ -43,6 +43,11 @@ in {
         cmd = "/run/current-system/sw/bin/gta6 run";
         auto-detach = "false";
       }
+      {
+        # Shuts the desktop down from Moonlight (also how a remote session ends).
+        name = "Apagar";
+        detached = [ "/run/current-system/sw/bin/systemctl poweroff" ];
+      }
     ];
   };
 }
