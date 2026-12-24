@@ -26,6 +26,9 @@ in {
     # xdg portal: Hyprland has no RemoteDesktop portal, so it falls back to
     # ScreenCast, which pops up a screen picker and hangs until someone answers.
     settings.capture = "kms";
+    # The web UI blocks (CSRF) any origin but localhost: let the Mac pair
+    # clients at https://desktop:47990 over Tailscale.
+    settings.csrf_allowed_origins = "https://desktop:47990,https://100.72.243.69:47990";
     # TCP 47984/47989/47990/48010, UDP 47998-48000 and 48002/48010.
     openFirewall = true;
     applications.apps = [
