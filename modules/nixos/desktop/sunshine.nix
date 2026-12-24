@@ -22,6 +22,10 @@ in {
     autoStart = true;
     # KMS capture needs CAP_SYS_ADMIN.
     capSysAdmin = true;
+    # Capture with KMS straight away. Left to probe, Sunshine tries the
+    # xdg portal: Hyprland has no RemoteDesktop portal, so it falls back to
+    # ScreenCast, which pops up a screen picker and hangs until someone answers.
+    settings.capture = "kms";
     # TCP 47984/47989/47990/48010, UDP 47998-48000 and 48002/48010.
     openFirewall = true;
     applications.apps = [
