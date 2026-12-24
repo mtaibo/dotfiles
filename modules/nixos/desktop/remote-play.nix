@@ -14,13 +14,13 @@ let
   # (the last one used is kept in /var/lib/remote-play) and only within 10 min.
   detect = pkgs.writeShellScript "remote-play-detect" ''
     set -u
-    PATH=${lib.makeBinPath [ pkgs.coreutils pkgs.curl ]}
+    PATH=${lib.makeBinPath [ pkgs.coreutils pkgs.curl pkgs.gnused ]}
     mkdir -p ${run} /var/lib/remote-play
     rm -f ${run}/user
     : > ${run}/sddm.conf
     # Any HTTP answer (even 404) means tphome is up: stop waiting.
     for _ in $(seq 10); do
-      code=$(curl -sS -o ${run}/wake -w '%{http_code}' --max-time 1 ${wakeUrl} 2>/dev/null)
+      code=$(curl -sS -D ${run}/headers -o ${run}/wake -w '%{http_code}' --max-time 1 ${wakeUrl} 2>/dev/null)
       [ "$code" != 000 ] && break
       sleep 1
     done
@@ -28,7 +28,10 @@ let
     read -r user time < ${run}/wake || exit 0
     case "$user" in migueltaibo|pablotaibo) ;; *) exit 0 ;; esac
     case "$time" in "" | *[!0-9]*) exit 0 ;; esac
-    now=$(date +%s)
+    # tphome's clock, from its answer: this early ours isn't synchronised yet
+    # (it was an hour ahead, so every record looked too old).
+    sent=$(sed -n 's/^[Dd]ate: *//p' ${run}/headers | tr -d '\r')
+    [ -n "$sent" ] && now=$(date -d "$sent" +%s) || exit 0
     last=$(cat /var/lib/remote-play/last 2>/dev/null || echo 0)
     [ "$time" != "$last" ] || exit 0
     [ $((now - time)) -le 600 ] && [ $((time - now)) -le 60 ] || exit 0
