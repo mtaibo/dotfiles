@@ -81,7 +81,8 @@
 
     environment.systemPackages = [ pkgs.sbctl pkgs.efibootmgr ];
 
-    time.hardwareClockInLocalTime = true;
+    # Windows keeps the hardware clock in local time; without it, UTC.
+    time.hardwareClockInLocalTime = config.dotfiles.boot.windows;
 
     boot.consoleLogLevel = 0;
     boot.initrd.verbose = false;
