@@ -1,5 +1,5 @@
-# Firefox's look, shared by every host with Stylix (the NixOS machines through
-# modules/nixos/desktop/stylix.nix, the Mac through modules/darwin/firefox.nix).
+# Firefox's look, shared by every host with Stylix (NixOS via
+# modules/nixos/gui/stylix.nix, macOS via modules/home/browsers/firefox-darwin.nix).
 { config, lib, ... }:
 let
   c = config.lib.stylix.colors;

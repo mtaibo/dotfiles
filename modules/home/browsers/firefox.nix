@@ -1,13 +1,13 @@
 { pkgs, pkgsUnstable, lib, ... }:
 with lib;
-{
+let
+  inherit (pkgs.stdenv.hostPlatform) isLinux;
+in {
   programs.firefox = {
     enable = true;
-    # From unstable: on macOS the page area only turns to glass on newer
-    # releases. The Mac installs its own build (modules/darwin/firefox.nix).
-    package = mkIf pkgs.stdenv.hostPlatform.isLinux (pkgsUnstable.firefox.override {
-      # Through writeText: a bare path loses its store context in the wrapper
-      # and the builder sandbox cannot see the flake source.
+    # From unstable: macOS installs its own Mozilla-signed bundle in
+    # firefox-darwin.nix; Linux overrides pkgsUnstable.firefox with autoconfig.
+    package = mkIf isLinux (pkgsUnstable.firefox.override {
       extraPrefsFiles = map (f: pkgs.writeText (baseNameOf f) (builtins.readFile f)) [
         ../../../assets/firefox/favorites-button.js
         ../../../assets/firefox/glass-tabs.js
@@ -33,8 +33,7 @@ with lib;
       OverridePostUpdatePage = "";
       HardwareAcceleration = true;
       BackgroundMode = false;
-      # Nix picks the version (and the theme is tagged per release), so Firefox
-      # must not update itself.
+      # Nix pins the version alongside firefox-gnome-theme.
       DisableAppUpdate = true;
 
       ExtensionSettings = {
@@ -44,8 +43,6 @@ with lib;
           default_area = "menupanel";
           private_browsing = true;
         };
-        # Old theme add-on; blocked so Firefox removes it and Stylix's theme shows.
-        "{73a6fe31-595d-460b-a920-fcc0f8843232}".installation_mode = "blocked";
       };
     };
 
@@ -57,13 +54,12 @@ with lib;
       settings = {
         "ui.systemUsesDarkTheme" = 1;
         "browser.aboutConfig.showWarning" = false;
-        "media.ffmpeg.vaapi.enabled" = true;
+        "media.ffmpeg.vaapi.enabled" = mkIf isLinux true;
         "extensions.pocket.enabled" = false;
-        # The Mac keeps its Retina scale.
-        "layout.css.devPixelsPerPx" = mkIf pkgs.stdenv.hostPlatform.isLinux "1.2";
-        # The toolbar, set here so it's the same everywhere: home first, and a
-        # star right after the address bar that shows the favourites (the
-        # bookmarks toolbar), like Safari (assets/firefox/favorites-button.js).
+        # The Mac keeps its native Retina scale.
+        "layout.css.devPixelsPerPx" = mkIf isLinux "1.2";
+        # Identical toolbar across Linux and Mac: home first, Safari-style
+        # favourites star right after the address bar (favorites-button.js).
         "browser.uiCustomization.state" = builtins.toJSON {
           placements = {
             nav-bar = [
@@ -82,18 +78,12 @@ with lib;
           currentVersion = 28;
           newElementCount = 0;
         };
-        # Minimal chrome: no Firefox View or extensions buttons, and no tab
-        # strip while only one tab is open. Sync stays in the ≡ menu.
         "browser.tabs.firefox-view" = false;
-        # The favourites bar starts closed; the star opens it.
         "browser.toolbars.bookmarks.visibility" = "never";
-        # Its button is hidden (firefox-theme.nix), so it doesn't offer either.
         "browser.translations.automaticallyPopup" = false;
         "identity.fxaccounts.enabled" = true;
         "gnomeTheme.hideSingleTab" = true;
         "gnomeTheme.hideUnifiedExtensions" = true;
-        # Lets the page area show the glass behind; assets/firefox/glass-tabs.js
-        # keeps it to blank tabs, so sites without a background stay readable.
         "browser.tabs.allow_transparent_browser" = true;
         "browser.newtabpage.enabled" = false;
         "browser.newtabpage.activity-stream.showSearch" = false;
@@ -103,7 +93,7 @@ with lib;
         "browser.newtabpage.activity-stream.feeds.section.highlights" = false;
       };
 
-      # Imported on every start, so this list is all there is: none for now.
+      # Bookmarks are intentionally managed declaratively from the dotfiles.
       bookmarks = {
         force = true;
         settings = [

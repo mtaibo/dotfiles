@@ -8,9 +8,9 @@ let
     systemImageTypes = [ "google_apis" ];
     abiVersions = [ "arm64-v8a" ];
   }).androidsdk;
-  # Apple's SF Mono with Fira Code's ligatures and Nerd Font icons. Every glyph
-  # is one cell wide but the font doesn't say so, and kitty only sees fonts macOS
-  # reports as monospaced, so it would fall back to Menlo without this flag.
+
+  # Apple's SF Mono with Fira Code's ligatures and Nerd Font icons. Marking
+  # isFixedPitch = 1 makes macOS report it as monospaced so Kitty loads it.
   sfMonoLiga = pkgs.runCommand "sf-mono-liga" {
     nativeBuildInputs = [ (pkgs.python3.withPackages (p: [ p.fonttools ])) ];
   } ''
@@ -26,10 +26,13 @@ let
     EOF
   '';
 in {
+  imports = [
+    ../../modules/darwin/batt.nix
+    ../../modules/darwin/nix-cleanup.nix
+  ];
+
   nixpkgs.hostPlatform = "aarch64-darwin";
-
   system.stateVersion = 5;
-
   networking.hostName = "macbook";
 
   nix.enable = false;
@@ -42,27 +45,20 @@ in {
 
   fonts.packages = with pkgs; [
     nerd-fonts.fira-code
-    nerd-fonts.hack
     sfMonoLiga
   ];
 
-  # `crc` turns lid sleep off and on without a password prompt.
+  # `crc` toggles lid sleep without a password prompt.
   security.sudo.extraConfig = ''
     migueltaibo ALL=(root) NOPASSWD: /usr/bin/pmset disablesleep 0, /usr/bin/pmset disablesleep 1
   '';
 
-  imports = [
-    ../../modules/darwin/batt.nix
-    ../../modules/darwin/nix-cleanup.nix
-  ];
-
   environment.systemPackages = with pkgs; [
-    git
-    gh
     colima
     docker-client
     xcodegen
     androidSdk
+    # Required by Antigravity /browser (Chrome DevTools MCP does not support Firefox).
     google-chrome
     # Game streaming client for the desktop's Sunshine.
     moonlight-qt
@@ -72,7 +68,7 @@ in {
 
   environment.variables.ANDROID_HOME = "${androidSdk}/libexec/android-sdk";
 
-  # Rosetta, for the Intel-only toolchains Arduino and similar tools download.
+  # Rosetta, for Intel-only toolchains (Arduino, etc.).
   system.activationScripts.postActivation.text = ''
     if [ ! -f /Library/Apple/usr/libexec/oah/libRosettaRuntime ]; then
       echo "installing Rosetta..." >&2
@@ -80,5 +76,4 @@ in {
         || echo "warning: Rosetta could not be installed" >&2
     fi
   '';
-
 }

@@ -1,12 +1,11 @@
-# Blender on the Mac, plus MCP for Blender so Claude Code can drive it.
-# Home Manager module (imported from hosts/macbook/home.nix).
+# Blender on Apple Silicon macOS, plus MCP for Blender so Claude Code can drive it.
 { pkgs, pkgsUnstable, lib, ... }:
 let
   version = "5.3.0";
   series = lib.versions.majorMinor version;
 
-  # nixpkgs' blender is marked broken on darwin and unstable's isn't cached,
-  # so this repackages the official signed build instead of compiling it.
+  # nixpkgs' blender is broken on darwin and unstable isn't cached, so repackage
+  # the official signed macOS arm64 DMG.
   blender = pkgs.stdenvNoCC.mkDerivation {
     pname = "blender";
     inherit version;
@@ -24,7 +23,6 @@ let
     dontFixup = true;
   };
 
-  # The addon and the MCP server below come from the same release (2.3.1).
   mcpVersion = "2.3.1";
   addon = pkgs.fetchurl {
     url = "https://raw.githubusercontent.com/ahujasid/blender-mcp/a5a8acf2c6ae44a73670e0caf34663f16456d645/addon.py";
@@ -38,7 +36,6 @@ in {
 
   home.file."${blenderDir}/scripts/addons/blender_mcp.py".source = addon;
 
-  # Turns the addon on at every start, so there is nothing to tick in Preferences.
   home.file."${blenderDir}/scripts/startup/enable_blender_mcp.py".text = ''
     import addon_utils
     import bpy
@@ -50,7 +47,6 @@ in {
 
 
     def register():
-        # Startup scripts run before the addons folder is importable.
         bpy.app.timers.register(_enable, first_interval=0.1, persistent=True)
 
 
@@ -58,8 +54,6 @@ in {
         pass
   '';
 
-  # Claude Code keeps user MCP servers in the mutable ~/.claude.json, so the
-  # entry is rewritten on every switch. Telemetry is off.
   home.activation.blenderMcp = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
     $DRY_RUN_CMD ${claude} mcp remove --scope user blender >/dev/null 2>&1 || true
     $DRY_RUN_CMD ${claude} mcp add-json --scope user blender ${lib.escapeShellArg (builtins.toJSON {
