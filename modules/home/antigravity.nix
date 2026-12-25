@@ -80,7 +80,10 @@ let
       ];
 
       # Keys and credentials: never read or written by the agent.
-      deny = map (p: "read_file(${home}/${p})") [
+      deny = lib.concatMap (p: [
+        "read_file(${home}/${p})"
+        "write_file(${home}/${p})"
+      ]) [
         ".ssh"
         ".gnupg"
         ".aws"
@@ -95,13 +98,17 @@ in {
   home.activation.antigravitySettings = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
     settingsFile="$HOME/.gemini/antigravity-cli/settings.json"
     run mkdir -p "$(dirname "$settingsFile")"
-    [ -s "$settingsFile" ] || echo '{}' > "$settingsFile"
+    if [ -s "$settingsFile" ]; then
+      existing="$settingsFile"
+    else
+      existing=${pkgs.writeText "empty.json" "{}"}
+    fi
     merged="$(${pkgs.jq}/bin/jq -s '
       .[0] as $old | .[1] as $new
       | ($old * $new)
       | .permissions = reduce ("allow", "ask", "deny") as $k ($new.permissions;
           .[$k] = ((($old.permissions[$k]) // []) + $new.permissions[$k] | unique))
-    ' "$settingsFile" ${managed})"
+    ' "$existing" ${managed})"
     if [ -z "''${DRY_RUN:-}" ]; then
       printf '%s\n' "$merged" > "$settingsFile"
       chmod 600 "$settingsFile"

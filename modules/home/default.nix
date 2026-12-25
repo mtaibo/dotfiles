@@ -1,37 +1,12 @@
+# Workstation Home Manager profile (macbook, desktop, laptop): adds the unified
+# Kitty terminal, unified Firefox browser and Linux XDG layout on top of base.nix.
 { pkgs, lib, ... }: {
   imports = [
-    ./shell.nix
-    ./starship.nix
-    ./packages.nix
-    ./antigravity.nix
-    ./fastfetch.nix
-    ./editors/nvim.nix
-    ./editors/vscode.nix
+    ./base.nix
+    ./terminal/kitty.nix
     ./browsers/firefox.nix
   ];
-  home.username = lib.mkDefault "migueltaibo";
-  home.homeDirectory = lib.mkDefault "/home/migueltaibo";
-  home.stateVersion = "25.11";
-  programs.git = {
-    enable = true;
-    settings = {
-      user.name = "Miguel Taibo";
-      user.email = "dev@migueltaibo.com";
-      init.defaultBranch = "main";
-    };
-  };
-  programs.gh = {
-    enable = true;
-  };
-  xdg.configFile."gh/config.yml".force = true;
-  home.file.".config/kitty" = lib.mkIf pkgs.stdenv.hostPlatform.isDarwin {
-    source = ../../assets/kitty;
-  };
-  home.file.".config/opencode/opencode.json" = {
-    source = ../../assets/opencode/opencode.json;
-    force = true;
-  };
-  home.file.".config/zsh/.zshrc".source = ../../assets/zsh/.zshrc;
+
   xdg.userDirs = lib.mkIf pkgs.stdenv.hostPlatform.isLinux {
     enable = true;
     createDirectories = true;
@@ -44,8 +19,4 @@
     templates = "$HOME/downloads";
     videos = "$HOME/downloads";
   };
-  programs.home-manager.enable = true;
-  manual.html.enable = false;
-  manual.json.enable = false;
-  manual.manpages.enable = false;
 }

@@ -16,10 +16,10 @@ export PATH="$HOME/.nix-profile/bin:/nix/var/nix/profiles/default/bin:$PATH"
 log "Setting hostname to $HOSTNAME..."
 # ------------------------------------------------------------------
 sudo hostnamectl set-hostname "$HOSTNAME" 2>/dev/null || true
-if grep -q "127.0.1.1" /etc/hosts 2>/dev/null; then
-  sudo sed -i "s/^127\.[0-9]\+\.[0-9]\+\.[0-9]\+[[:space:]]\+.*/127.0.1.1\t$HOSTNAME/" /etc/hosts
+if grep -q "^127\.0\.1\.1[[:space:]]" /etc/hosts 2>/dev/null; then
+  sudo sed -i "s/^127\.0\.1\.1[[:space:]].*/127.0.1.1\t$HOSTNAME/" /etc/hosts
 else
-  echo "127.0.1.1\t$HOSTNAME" | sudo tee -a /etc/hosts >/dev/null
+  printf '127.0.1.1\t%s\n' "$HOSTNAME" | sudo tee -a /etc/hosts >/dev/null
 fi
 ok "Hostname set to $HOSTNAME"
 
@@ -99,7 +99,10 @@ ok "Repo now has .git — you can git pull"
 # ------------------------------------------------------------------
 log "Setting default shell to zsh..."
 # ------------------------------------------------------------------
-ZSH_PATH="$(which zsh)"
+ZSH_PATH="$(command -v zsh)"
+if ! grep -qxF "$ZSH_PATH" /etc/shells 2>/dev/null; then
+  echo "$ZSH_PATH" | sudo tee -a /etc/shells >/dev/null
+fi
 if [ "$SHELL" != "$ZSH_PATH" ]; then
   sudo chsh -s "$ZSH_PATH" "$USER"
   ok "Default shell changed to zsh (log out and back in)"
