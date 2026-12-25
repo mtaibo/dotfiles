@@ -1,7 +1,7 @@
 { config, lib, pkgs, ... }:
 let
   # Shared with the SDDM login theme so both screens look the same.
-  s = import ../../lockscreen.nix {
+  s = import ../../common/lockscreen.nix {
     colors = config.lib.stylix.colors;
     font = config.stylix.fonts.sansSerif.name;
   };
@@ -35,6 +35,7 @@ let
   # SUPER+L: hyprlock in the system language.
   lockScreen = pkgs.writeShellApplication {
     name = "lock-screen";
+    runtimeInputs = [ pkgs.coreutils ];
     text = ''
       if [ "$(cat "$XDG_RUNTIME_DIR/system-language" 2>/dev/null)" = en ]; then
         exec hyprlock --config ${englishConf}
@@ -46,7 +47,7 @@ in {
   home.packages = [ lockScreen ];
 
   # Wallpaper comes from wallpaper.nix (per user); layout and colours from
-  # modules/lockscreen.nix: date + big clock on top, name and a glass pill
+  # modules/common/lockscreen.nix: date + big clock on top, name and a glass pill
   # input below.
   programs.hyprlock = {
     enable = true;

@@ -25,7 +25,7 @@ let
 
   netflix-pip = pkgs.writeShellApplication {
     name = "netflix-pip";
-    runtimeInputs = [ pkgs.coreutils pkgs.jq ];
+    runtimeInputs = [ pkgs.coreutils pkgs.jq pkgs.hyprland ];
     text = ''
       # Already open: just bring it to the front.
       if hyprctl clients -j | jq -e 'any(.[]; .class == "netflix-pip")' >/dev/null; then

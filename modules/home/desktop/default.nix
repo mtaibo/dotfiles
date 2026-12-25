@@ -1,19 +1,15 @@
 {
   imports = [
-    ./assetto-corsa.nix
     ./audio.nix
     ./bluetooth.nix
     ./cheatsheet.nix
     ./cider.nix
     ./dunst.nix
     ./eww.nix
-    ./guide.nix
     ./hyprland.nix
     ./hyprlock.nix
-    ./kitty.nix
     ./language.nix
     ./leds.nix
-    ./mangohud.nix
     ./mouse.nix
     ./netflix-pip.nix
     ./obs.nix

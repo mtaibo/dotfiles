@@ -77,10 +77,10 @@ let
   # the running compositor, so it never goes stale. Enter runs the shortcut.
   cheatsheet = pkgs.writeShellApplication {
     name = "hypr-cheatsheet";
-    runtimeInputs = with pkgs; [ rofi jq hyprland procps ];
+    runtimeInputs = with pkgs; [ rofi jq hyprland procps coreutils ];
     text = ''
       # SUPER+H again closes it.
-      if pkill -x rofi; then exit 0; fi
+      if pkill -u "$(id -u)" -x rofi; then exit 0; fi
 
       # In English when the system language is (language.nix): descriptions
       # through dotfiles.english, key names and the rows below by hand.

@@ -24,7 +24,7 @@ The comment style comes from the language at the cursor: `//` in C and Java, `#`
 | `Shift+F12` | Every use, in a list to pick from |
 | `K` | Documentation of what's under the cursor |
 
-Uses in files that aren't open need the project indexed: clangd reads `compile_commands.json` (CMake writes it with `-DCMAKE_EXPORT_COMPILE_COMMANDS=ON`; `bear -- make` makes one from a Makefile). Without it only the open files count. In Java jdtls indexes the project by itself.
+Uses in files that aren't open need the project indexed: clangd reads `compile_commands.json` (CMake writes it with `-DCMAKE_EXPORT_COMPILE_COMMANDS=ON`; Makefile projects generate it automatically into `~/.cache/nvim/clangd/` with `compiledb`). Without it only the open files count. In Java jdtls indexes the project by itself.
 
 ## Folding functions
 
@@ -46,10 +46,11 @@ Uses in files that aren't open need the project indexed: clangd reads `compile_c
 | ``Ctrl+` `` | A terminal at the bottom instead, toggled |
 | `:make` / `Space m` | Save everything and run make from the nearest Makefile (`:make run` with targets) |
 
-## Java tests
+## Java getters, setters & tests
 
 | Keys | Does |
 |---|---|
+| `:getset` / `Space c G` | Generate getters and setters for the field under the cursor (or every field in the class) and format |
 | `:test` | Save everything and run `mvn test` next to the nearest `pom.xml` (Gradle's tests or `make test` in other projects), in a terminal tab |
 | `:test ColegioTest` | Only that test class (several: `:test ColegioTest IntegranteTest`) |
 | `q` | Close the output |

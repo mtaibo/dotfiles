@@ -139,25 +139,17 @@ let
   # else; opening one popup closes the rest.
   popup = pkgs.writeShellApplication {
     name = "audio-popup";
-    runtimeInputs = with pkgs; [ eww hyprland coreutils gnugrep jq ];
+    runtimeInputs = with pkgs; [ eww gnugrep ];
     text = ''
       close() { eww close audio audio-closer >/dev/null 2>&1 || true; eww update audio_open=false; }
       if [ "''${1:-}" = close ] || eww active-windows 2>/dev/null | grep -q '^audio:'; then
         close
         exit 0
       fi
-      media-popup close
-      bluetooth-popup close
-      if command -v leds-popup >/dev/null; then leds-popup close; fi
-      x=$(hyprctl cursorpos | cut -d, -f1)
-      x=$(( x - ${toString (width / 2)} ))
-      max=$(hyprctl -j monitors | jq '.[] | select(.focused) | (.x + .width / .scale - ${toString (width + 10)}) | floor')
-      [ "$x" -le "$max" ] || x=$max
-      [ "$x" -ge 10 ] || x=10
+      eww-popup close-others audio
       eww update audio_open=true
       eww poll audio >/dev/null 2>&1 || true
-      eww open audio-closer
-      eww open audio --pos "''${x}x6"
+      eww-popup open audio ${toString width}
     '';
   };
 in {
@@ -172,7 +164,6 @@ in {
       "${info}/bin/audio-info")
 
     (defwindow audio
-      :monitor 0
       :geometry (geometry :x "0px" :y "6px" :width "${toString width}px" :anchor "top left")
       :stacking "overlay"
       :namespace "eww-audio"
@@ -181,7 +172,6 @@ in {
       (audio))
 
     (defwindow audio-closer
-      :monitor 0
       :geometry (geometry :x "0px" :y "-100px" :width "100%" :height "200%" :anchor "top left")
       :stacking "overlay"
       :namespace "eww-closer"
@@ -237,17 +227,7 @@ in {
     // The volume popup: unified frosted-glass card with a capsule slider,
     // per-application stream mixers and pill device selectors.
     .audio {
-      background-image: linear-gradient(
-        180deg,
-        rgba(56, 56, 62, 0.62) 0%,
-        rgba(${c."base00-rgb-r"}, ${c."base00-rgb-g"}, ${c."base00-rgb-b"}, 0.54) 100%
-      );
-      border: 1px solid rgba(255, 255, 255, 0.16);
-      border-top-color: rgba(255, 255, 255, 0.26);
-      border-radius: 22px;
-      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
-      padding: 16px 18px;
-      color: rgba(242, 242, 247, 0.94);
+      @extend %popup-card;
     }
 
     .audio-volume {

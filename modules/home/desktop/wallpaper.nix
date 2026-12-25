@@ -1,6 +1,6 @@
 { config, lib, pkgs, ... }:
 let
-  walls = import ../../wallpapers.nix pkgs;
+  walls = import ../../common/wallpapers.nix pkgs;
   c = config.lib.stylix.colors;
   isSystemOwner = config.home.username == walls.owner;
   # Each account keeps its own active wallpaper symlink. The system owner

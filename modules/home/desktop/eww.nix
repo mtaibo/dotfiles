@@ -4,8 +4,6 @@ let
   rgb = name: "${c."${name}-rgb-r"}, ${c."${name}-rgb-g"}, ${c."${name}-rgb-b"}";
   dir = "${config.xdg.configHome}/eww";
   colors = "${dir}/colors.scss";
-  # Same corners as the bar's islands.
-  radius = config.wayland.windowManager.hyprland.settings.decoration.rounding + 6;
   width = 380;
   art = 84;
   defaultColors = pkgs.writeText "eww-colors.scss" ''
@@ -74,32 +72,56 @@ let
     '';
   };
 
-  # Click the player island: open the popup centred under the click (the
-  # cursor is on the island), or close it if it's already open. A clear
-  # window behind it, covering the screen and the bar, closes it on a click
-  # anywhere else.
+  # Shared helper for every Eww popup (media, audio, bluetooth, leds): closes
+  # all other popups, centres the window under the cursor on the focused monitor
+  # and clamps it inside both edges of that monitor.
+  ewwPopup = pkgs.writeShellApplication {
+    name = "eww-popup";
+    runtimeInputs = with pkgs; [ eww hyprland coreutils jq ];
+    text = ''
+      cmd=''${1:-}
+      name=''${2:-}
+      case "$cmd" in
+        close-others)
+          for p in media audio bluetooth leds; do
+            [ "$p" = "$name" ] && continue
+            if command -v "''${p}-popup" >/dev/null; then "''${p}-popup" close; fi
+          done
+          ;;
+        open)
+          w=''${3:-380}
+          read -r mon_id mon_x mon_w < <(
+            hyprctl -j monitors | jq -r '.[] | select(.focused) | "\(.id) \(.x) \(.width / .scale | floor)"'
+          )
+          cx=$(hyprctl cursorpos | cut -d, -f1)
+          x=$(( cx - mon_x - w / 2 ))
+          max=$(( mon_w - w - 10 ))
+          [ "$x" -le "$max" ] || x=$max
+          [ "$x" -ge 10 ] || x=10
+          eww open --screen "$mon_id" "''${name}-closer"
+          eww open --screen "$mon_id" "$name" --pos "''${x}x6"
+          ;;
+        *) echo "usage: eww-popup close-others NAME | open NAME WIDTH" >&2; exit 2 ;;
+      esac
+    '';
+  };
+
   popup = pkgs.writeShellApplication {
     name = "media-popup";
-    runtimeInputs = with pkgs; [ eww hyprland coreutils gnugrep ];
+    runtimeInputs = with pkgs; [ eww gnugrep ewwPopup ];
     text = ''
       close() { eww close media media-closer >/dev/null 2>&1 || true; eww update media_open=false; }
       if [ "''${1:-}" = close ] || eww active-windows 2>/dev/null | grep -q '^media:'; then
         close
         exit 0
       fi
-      bluetooth-popup close
-      audio-popup close
-      if command -v leds-popup >/dev/null; then leds-popup close; fi
-      x=$(hyprctl cursorpos | cut -d, -f1)
-      x=$(( x - ${toString (width / 2)} ))
-      [ "$x" -ge 10 ] || x=10
+      eww-popup close-others media
       eww update media_open=true
-      eww open media-closer
-      eww open media --pos "''${x}x6"
+      eww-popup open media ${toString width}
     '';
   };
 in {
-  home.packages = [ pkgs.eww popup info ];
+  home.packages = [ pkgs.eww ewwPopup popup info ];
 
   xdg.configFile."eww/eww.yuck".text = ''
     (defvar media_open false)
@@ -110,7 +132,6 @@ in {
       "[ \"$(cat \"$XDG_RUNTIME_DIR/system-language\" 2>/dev/null)\" = en ] && echo en || echo es")
 
     (defwindow media
-      :monitor 0
       :geometry (geometry :x "0px" :y "6px" :width "${toString width}px" :anchor "top left")
       :stacking "overlay"
       :namespace "eww-media"
@@ -121,7 +142,6 @@ in {
     ; Covers the whole screen, the bar included: layer surfaces start below
     ; the bar's reserved space, so it starts well above the top edge.
     (defwindow media-closer
-      :monitor 0
       :geometry (geometry :x "0px" :y "-100px" :width "100%" :height "200%" :anchor "top left")
       :stacking "overlay"
       :namespace "eww-closer"
@@ -168,7 +188,7 @@ in {
     }
 
     // Shared frosted-glass card matching the Waybar pills and wallpaper picker.
-    .media {
+    %popup-card {
       background-image: linear-gradient(
         180deg,
         rgba(56, 56, 62, 0.62) 0%,
@@ -178,8 +198,13 @@ in {
       border-top-color: rgba(255, 255, 255, 0.26);
       border-radius: 22px;
       box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
-      padding: 16px 18px 14px 16px;
+      padding: 16px 18px;
       color: rgba(242, 242, 247, 0.94);
+    }
+
+    .media {
+      @extend %popup-card;
+      padding: 16px 18px 14px 16px;
     }
 
     .art {

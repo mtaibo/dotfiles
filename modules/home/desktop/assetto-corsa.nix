@@ -133,7 +133,7 @@ let
         [ -d "$c" ] && { cfg=$c; break; }
       done < <(grep -o '"path"[[:space:]]*"[^"]*"' "$steam_dir/steamapps/libraryfolders.vdf" | sed 's/.*"\([^"]*\)"$/\1/')
       [ -n "$cfg" ] || fail "No encuentro la configuración de Assetto Corsa en ninguna biblioteca de Steam."
-      pgrep -f '[S]teamLaunch AppId=244210' > /dev/null && fail "Assetto Corsa ya está abierto."
+      pgrep -u "$(id -u)" -f '[S]teamLaunch AppId=244210' > /dev/null && fail "Assetto Corsa ya está abierto."
 
       # acs.exe only writes the session's results (out/race_out.json, read by
       # ac-steam) if the folder exists; Content Manager normally creates it.
@@ -165,7 +165,7 @@ let
       MODEL_CONFIG=
       BALLAST=0
       RESTRICTOR=0
-      DRIVER_NAME=Miguel Taibo
+      DRIVER_NAME=
 
       [SESSION_0]
       NAME=Practice
@@ -253,7 +253,7 @@ let
       EOF
 
       touch "''${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/ac-drive.pending"
-      if pgrep -x steam > /dev/null; then
+      if pgrep -u "$(id -u)" -x steam > /dev/null; then
         exec steam -applaunch 244210
       fi
       setsid -f steam -silent -applaunch 244210 > /dev/null 2>&1

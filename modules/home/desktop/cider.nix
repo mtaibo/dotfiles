@@ -47,9 +47,9 @@ let
   # second one; a wallpaper change reaches Cider on its next start.
   cider = pkgs.writeShellApplication {
     name = "cider";
-    runtimeInputs = [ pkgs.yq-go pkgs.procps pkgs.systemd pkgs.coreutils package ];
+    runtimeInputs = [ pkgs.yq-go pkgs.procps pkgs.systemd pkgs.coreutils pkgs.gnugrep package ];
     text = ''
-      if pgrep -x Cider >/dev/null; then
+      if pgrep -u "$(id -u)" -x Cider >/dev/null; then
         # Find the tray item whose owner process is Cider and activate it.
         items=$(busctl --user get-property org.kde.StatusNotifierWatcher /StatusNotifierWatcher \
           org.kde.StatusNotifierWatcher RegisteredStatusNotifierItems | grep -o '"[^"]*"' | tr -d '"')
@@ -79,7 +79,7 @@ let
             .general.closeToTray = true
           ' ${settings}
         # The tray icon is the only way back to a hidden window.
-        yq -i ".enableTrayIcon = true" ${clientOptions}
+        [ -f ${clientOptions} ] && yq -i ".enableTrayIcon = true" ${clientOptions}
 
         # A token for Cider's local API, which the bar's music popup reads the
         # song times from (eww.nix).

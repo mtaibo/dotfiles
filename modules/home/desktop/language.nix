@@ -18,7 +18,7 @@ let
   # language; open ones keep theirs.
   systemLanguage = pkgs.writeShellApplication {
     name = "system-language";
-    runtimeInputs = with pkgs; [ coreutils util-linux systemd dbus procps ];
+    runtimeInputs = with pkgs; [ coreutils util-linux systemd dbus procps hyprland ];
     text = ''
       get() { [ "$(cat ${state} 2>/dev/null)" = en ] && echo en || echo es; }
 
@@ -28,8 +28,9 @@ let
         export LANG="$locale" LC_TIME="$locale"
         dbus-update-activation-environment --systemd LANG LC_TIME
         # The bar's clock and language island.
-        pkill -RTMIN+8 -x .waybar-wrapped || true
-        pkill -RTMIN+9 -x .waybar-wrapped || true
+        uid=$(id -u)
+        pkill -u "$uid" -RTMIN+8 -x .waybar-wrapped || true
+        pkill -u "$uid" -RTMIN+9 -x .waybar-wrapped || true
       }
 
       case "''${1:-toggle}" in

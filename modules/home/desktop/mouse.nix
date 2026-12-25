@@ -6,7 +6,7 @@ let
   # `mouse apply` re-applies them when Hyprland starts or reloads its config.
   mouse = pkgs.writeShellApplication {
     name = "mouse";
-    runtimeInputs = with pkgs; [ hyprland coreutils gawk ];
+    runtimeInputs = with pkgs; [ hyprland coreutils gawk ncurses ];
     text = ''
       state="''${XDG_STATE_HOME:-$HOME/.local/state}/mouse"
       file="$state/settings"

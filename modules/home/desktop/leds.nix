@@ -1,12 +1,8 @@
 { config, lib, pkgs, osConfig ? null, ... }:
 let
-  c = config.lib.stylix.colors;
-  # Same size and corners as the other popups (audio.nix, bluetooth.nix).
-  radius = config.wayland.windowManager.hyprland.settings.decoration.rounding + 6;
   width = 380;
 
-  # Only where the system drives the LEDs (motherboard.nix, which also gives
-  # `rgb-set`).
+  # Only where the system drives the LEDs (hosts/desktop/rgb.nix).
   hasRgb = osConfig != null && osConfig.systemd.services ? rgb-color;
   rgbSet = "/run/current-system/sw/bin/rgb-set";
   accentCss = "${config.xdg.configHome}/waybar/matugen-colors.css";
@@ -34,22 +30,16 @@ let
   # a click anywhere else; opening one popup closes the rest.
   popup = pkgs.writeShellApplication {
     name = "leds-popup";
-    runtimeInputs = with pkgs; [ eww hyprland coreutils gnugrep ];
+    runtimeInputs = with pkgs; [ eww gnugrep ];
     text = ''
       close() { eww close leds leds-closer >/dev/null 2>&1 || true; eww update leds_open=false leds_edit=""; }
       if [ "''${1:-}" = close ] || eww active-windows 2>/dev/null | grep -q '^leds:'; then
         close
         exit 0
       fi
-      media-popup close
-      audio-popup close
-      bluetooth-popup close
-      x=$(hyprctl cursorpos | cut -d, -f1)
-      x=$(( x - ${toString (width / 2)} ))
-      [ "$x" -ge 10 ] || x=10
+      eww-popup close-others leds
       eww update leds_open=true
-      eww open leds-closer
-      eww open leds --pos "''${x}x6"
+      eww-popup open leds ${toString width}
     '';
   };
 in lib.mkIf hasRgb {
@@ -67,7 +57,6 @@ in lib.mkIf hasRgb {
     (defvar led_swatches "${lib.escape [ "\"" ] (builtins.toJSON swatches)}")
 
     (defwindow leds
-      :monitor 0
       :geometry (geometry :x "0px" :y "6px" :width "${toString width}px" :anchor "top left")
       :stacking "overlay"
       :namespace "eww-leds"
@@ -76,7 +65,6 @@ in lib.mkIf hasRgb {
       (leds))
 
     (defwindow leds-closer
-      :monitor 0
       :geometry (geometry :x "0px" :y "-100px" :width "100%" :height "200%" :anchor "top left")
       :stacking "overlay"
       :namespace "eww-closer"
@@ -141,17 +129,7 @@ in lib.mkIf hasRgb {
 
     // The LED popup: unified frosted-glass card with pill controls and swatches.
     .leds {
-      background-image: linear-gradient(
-        180deg,
-        rgba(56, 56, 62, 0.62) 0%,
-        rgba(${c."base00-rgb-r"}, ${c."base00-rgb-g"}, ${c."base00-rgb-b"}, 0.54) 100%
-      );
-      border: 1px solid rgba(255, 255, 255, 0.16);
-      border-top-color: rgba(255, 255, 255, 0.26);
-      border-radius: 22px;
-      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
-      padding: 16px 18px;
-      color: rgba(242, 242, 247, 0.94);
+      @extend %popup-card;
     }
 
     .leds-title {

@@ -24,6 +24,7 @@ let
 
   # Fortnite island, only where eac.nix installs `fortnite` and its icon.
   hasFortnite = osConfig != null && (osConfig.eacnix.enable or false);
+  hasBattery = osConfig != null && (osConfig.services.upower.enable or false);
   # The game's own icon, copied from the install by `fortnite-icon` (eac.nix).
   fortniteIconFile = "${config.xdg.dataHome}/icons/hicolor/256x256/apps/fortnite.png";
 
@@ -88,7 +89,7 @@ let
   # tooltip adds the pump (CPU_FAN) and the case fans.
   temps = pkgs.writeShellApplication {
     name = "waybar-temps";
-    runtimeInputs = with pkgs; [ coreutils gnugrep ];
+    runtimeInputs = [ pkgs.coreutils ];
     text = ''
       cpu=""; board=""
       for h in /sys/class/hwmon/hwmon*; do
@@ -153,7 +154,7 @@ let
   diosesmon = pkgs.writeShellApplication {
     name = "diosesmon";
     # prismlauncher comes from the system PATH, so on the laptop it is the one
-    # wrapped to run on the NVIDIA card (nixos/desktop/nvidia.nix).
+    # wrapped to run on the NVIDIA card (modules/nixos/nvidia.nix).
     runtimeInputs = with pkgs; [ libnotify gnugrep coreutils findutils ];
     text = ''
       instances="''${XDG_DATA_HOME:-$HOME/.local/share}/PrismLauncher/instances"
@@ -230,7 +231,7 @@ in {
   # volume on the right; no power button.
   # SUPER+N hides and shows the bar.
   wayland.windowManager.hyprland.settings.bindd = [
-    "SUPER, N, Mostrar u ocultar la barra, exec, pkill -USR1 -x .waybar-wrapped"
+    "SUPER, N, Mostrar u ocultar la barra, exec, pkill -u $USER -USR1 -x .waybar-wrapped"
   ];
   dotfiles.english."Mostrar u ocultar la barra" = "Show or hide the bar";
 
@@ -250,7 +251,9 @@ in {
       modules-left = [ "custom/clock" "custom/temps" ]
         ++ lib.optional hasRgb "custom/leds" ++ [ "custom/media" ];
       modules-center = [ "hyprland/workspaces" ];
-      modules-right = [ "custom/recording" "group/games" "custom/bluetooth" "custom/language" "pulseaudio" ];
+      modules-right = [ "custom/recording" "group/games" "custom/bluetooth" "custom/language" ]
+        ++ lib.optionals hasBattery [ "network" "battery" ]
+        ++ [ "pulseaudio" ];
 
       "custom/clock" = {
         exec = "${clock}/bin/waybar-clock";
@@ -294,7 +297,7 @@ in {
       # Fortnite (eac.nix): on the normal boot it asks and reboots into NixOS
       # EAC, which opens the game after logging in; on NixOS EAC it opens the
       # game straight away, with Heroic hidden. The icon is painted via CSS.
-      "custom/fortnite" = {
+      "custom/fortnite" = lib.mkIf hasFortnite {
         format = " ";
         tooltip-format = "Fortnite";
         on-click = "hyprctl dispatch exec fortnite";
@@ -356,6 +359,26 @@ in {
 
       # The volume; a click opens the popup (audio.nix) with a slider and the
       # outputs and inputs, a right click mutes it.
+      network = lib.mkIf hasBattery {
+        format-wifi = "󰖩 {signalStrength}%";
+        format-ethernet = "󰈀";
+        format-disconnected = "󰖪";
+        tooltip-format-wifi = "{essid} ({signalStrength}%)\n{ipaddr}";
+        tooltip-format-ethernet = "{ifname}: {ipaddr}";
+        tooltip-format-disconnected = "Sin conexión";
+      };
+
+      battery = lib.mkIf hasBattery {
+        states = {
+          warning = 25;
+          critical = 10;
+        };
+        format = "{icon} {capacity}%";
+        format-charging = "󰂄 {capacity}%";
+        format-plugged = "󰚥 {capacity}%";
+        format-icons = [ "󰁺" "󰁼" "󰁾" "󰂀" "󰁹" ];
+      };
+
       pulseaudio = {
         format = "{icon} {volume}%";
         format-muted = "󰝟 {volume}%";
@@ -396,6 +419,8 @@ in {
       #games,
       #custom-bluetooth,
       #custom-language,
+      #network,
+      #battery,
       #workspaces,
       #pulseaudio,
       #custom-media {
@@ -526,6 +551,14 @@ in {
 
       #custom-leds.off {
         color: rgba(178, 178, 188, 0.65);
+      }
+
+      #battery.warning {
+        color: ${c.withHashtag.base09};
+      }
+
+      #battery.critical {
+        color: ${c.withHashtag.base08};
       }
 
       #pulseaudio.muted {

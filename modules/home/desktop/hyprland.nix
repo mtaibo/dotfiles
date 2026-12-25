@@ -27,7 +27,7 @@ let
     hyprctl dispatch exit
   '';
 in {
-  home.packages = [ firefox-tab hypr-logout ];
+  home.packages = [ firefox-tab hypr-logout pkgs.grim pkgs.slurp ];
 
   wayland.windowManager.hyprland = {
     enable = true;

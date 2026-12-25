@@ -11,10 +11,10 @@ let
   # The bar's red dot (waybar.nix) follows the pid file.
   screenRecord = pkgs.writeShellApplication {
     name = "screen-record";
-    runtimeInputs = with pkgs; [ wf-recorder jq coreutils procps libnotify hyprland ];
+    runtimeInputs = with pkgs; [ wf-recorder jq coreutils procps libnotify hyprland util-linux ];
     text = ''
       en=$([ "$(cat "$XDG_RUNTIME_DIR/system-language" 2>/dev/null)" = en ] && echo 1 || true)
-      refresh() { pkill -RTMIN+11 -x .waybar-wrapped || true; }
+      refresh() { pkill -u "$(id -u)" -RTMIN+11 -x .waybar-wrapped || true; }
 
       pid=$(cat ${pidFile} 2>/dev/null || true)
       if [ -n "$pid" ] && [ "$(cat "/proc/$pid/comm" 2>/dev/null)" = wf-recorder ]; then

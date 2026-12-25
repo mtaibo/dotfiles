@@ -85,8 +85,8 @@ Vim is a language: an **operator** (what to do) followed by a **motion** or **te
 | `Ctrl+o` / `Ctrl+i` | Back / forward through places you jumped from (searches, `G`, `%`, go to definition...) |
 | `''` or ` `` ` | Back to where you were before the last jump |
 | `g;` / `g,` | Back / forward through the places you changed text |
-| `` `. `` \| The last change \|
-| `` `^ `` \| Where you last left insert mode \|
+| `` `. `` | The last change |
+| `` `^ `` | Where you last left insert mode |
 | `` `[ `` / `` `] `` | Start / end of the last change or yank |
 | `:jumps` / `:changes` | List them |
 
@@ -96,7 +96,7 @@ Vim is a language: an **operator** (what to do) followed by a **motion** or **te
 |---|---|
 | `m{a-z}` | Set a mark in this file |
 | `m{A-Z}` | Set a global mark (jumps across files) |
-| `` `{mark} `` \| Jump to the mark's exact position \|
+| `` `{mark} `` | Jump to the mark's exact position |
 | `'{mark}` | Jump to the mark's line |
 | `:marks` / `:delmarks a` / `:delm!` | List / delete one / delete all lowercase |
 
@@ -149,7 +149,7 @@ Used after an operator or in visual mode. `i` = inside, `a` = around (with the d
 | `iW` / `aW` | A WORD |
 | `is` / `as` | A sentence |
 | `ip` / `ap` | A paragraph / with the blank line after it |
-| `i"` `i'` `` i` `` \| Inside quotes (`a"` with them). Works from anywhere on the line \|
+| `i"` `i'` `` i` `` | Inside quotes (`a"` with them). Works from anywhere on the line |
 | `i(` or `ib` / `a(` | Inside brackets; also `i[`, `i{` (`iB`), `i<` |
 | `it` / `at` | Inside an HTML/XML tag / the whole tag |
 

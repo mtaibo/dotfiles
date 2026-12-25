@@ -1,8 +1,5 @@
 { config, lib, pkgs, ... }:
 let
-  c = config.lib.stylix.colors;
-  # Same size and corners as the player popup (eww.nix).
-  radius = config.wayland.windowManager.hyprland.settings.decoration.rounding + 6;
   width = 380;
   busy = ''"$XDG_RUNTIME_DIR/bluetooth-busy"'';
 
@@ -33,7 +30,7 @@ let
   # connected ones first, then the paired ones, then the ones just found.
   info = pkgs.writeShellApplication {
     name = "bluetooth-info";
-    runtimeInputs = with pkgs; [ bluez coreutils gnugrep gnused jq ];
+    runtimeInputs = with pkgs; [ bluez coreutils gnugrep jq ];
     text = ''
       lang=$([ "$(cat "$XDG_RUNTIME_DIR/system-language" 2>/dev/null)" = en ] && echo en || echo es)
       show=$(bluetoothctl show 2>/dev/null || true)
@@ -95,7 +92,7 @@ let
         exit 0
       fi
       echo "$mac" > ${busy}
-      trap 'rm -f ${busy}; pkill -RTMIN+10 -x .waybar-wrapped || true' EXIT
+      trap 'rm -f ${busy}; pkill -u "$(id -u)" -RTMIN+10 -x .waybar-wrapped || true' EXIT
       inf=$(bluetoothctl info "$mac" 2>/dev/null || true)
       if grep -q "Connected: yes" <<< "$inf"; then
         bluetoothctl disconnect "$mac" >/dev/null 2>&1 || true
@@ -137,7 +134,7 @@ let
         rfkill unblock bluetooth 2>/dev/null || true
         bluetoothctl power on >/dev/null
       fi
-      pkill -RTMIN+10 -x .waybar-wrapped || true
+      pkill -u "$(id -u)" -RTMIN+10 -x .waybar-wrapped || true
     '';
   };
 
@@ -147,23 +144,17 @@ let
   # opening one popup closes the other.
   popup = pkgs.writeShellApplication {
     name = "bluetooth-popup";
-    runtimeInputs = with pkgs; [ eww hyprland bluez coreutils gnugrep util-linux procps ];
+    runtimeInputs = with pkgs; [ eww bluez coreutils gnugrep util-linux procps ];
     text = ''
-      stop_scan() { pkill -f "bluetoothctl --timeout 120 scan on" || true; }
+      stop_scan() { pkill -u "$(id -u)" -f "bluetoothctl --timeout 120 scan on" || true; }
       close() { eww close bluetooth bluetooth-closer >/dev/null 2>&1 || true; eww update bt_open=false; stop_scan; }
       if [ "''${1:-}" = close ] || eww active-windows 2>/dev/null | grep -q '^bluetooth:'; then
         close
         exit 0
       fi
-      media-popup close
-      audio-popup close
-      if command -v leds-popup >/dev/null; then leds-popup close; fi
-      x=$(hyprctl cursorpos | cut -d, -f1)
-      x=$(( x - ${toString (width / 2)} ))
-      [ "$x" -ge 10 ] || x=10
+      eww-popup close-others bluetooth
       eww update bt_open=true
-      eww open bluetooth-closer
-      eww open bluetooth --pos "''${x}x6"
+      eww-popup open bluetooth ${toString width}
       # Scans for two minutes at most, in case the popup is left open.
       stop_scan
       setsid -f bluetoothctl --timeout 120 scan on >/dev/null 2>&1
@@ -181,7 +172,6 @@ in {
       "${info}/bin/bluetooth-info")
 
     (defwindow bluetooth
-      :monitor 0
       :geometry (geometry :x "0px" :y "6px" :width "${toString width}px" :anchor "top left")
       :stacking "overlay"
       :namespace "eww-bluetooth"
@@ -190,7 +180,6 @@ in {
       (bluetooth))
 
     (defwindow bluetooth-closer
-      :monitor 0
       :geometry (geometry :x "0px" :y "-100px" :width "100%" :height "200%" :anchor "top left")
       :stacking "overlay"
       :namespace "eww-closer"
@@ -228,17 +217,7 @@ in {
 
     // The Bluetooth popup: unified frosted-glass card with pill toggle & rows.
     .bluetooth {
-      background-image: linear-gradient(
-        180deg,
-        rgba(56, 56, 62, 0.62) 0%,
-        rgba(${c."base00-rgb-r"}, ${c."base00-rgb-g"}, ${c."base00-rgb-b"}, 0.54) 100%
-      );
-      border: 1px solid rgba(255, 255, 255, 0.16);
-      border-top-color: rgba(255, 255, 255, 0.26);
-      border-radius: 22px;
-      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
-      padding: 16px 18px;
-      color: rgba(242, 242, 247, 0.94);
+      @extend %popup-card;
     }
 
     .bt-header-icon {
