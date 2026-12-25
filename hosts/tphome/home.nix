@@ -71,8 +71,6 @@ in {
     Install.WantedBy = [ "default.target" ];
   };
 
-  programs.zsh.shellAliases.update = lib.mkForce "home-manager switch --flake ~/dotfiles#tphome";
-
   # Install Kitty's compiled terminfo directly from nixpkgs (no static terminfo file).
   home.file.".terminfo/x/xterm-kitty".source = "${pkgs.kitty.terminfo}/share/terminfo/x/xterm-kitty";
 

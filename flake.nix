@@ -42,6 +42,11 @@
 
   outputs = inputs@{ self, nixpkgs, home-manager, nix-darwin, ... }:
   let
+    dotfilesMeta = {
+      version = nixpkgs.lib.trim (builtins.readFile ./VERSION);
+      rev = self.shortRev or self.dirtyShortRev or "dev";
+    };
+
     mkUnstable = system: import inputs.nixpkgs-unstable {
       inherit system;
       config.allowUnfree = true;
@@ -53,14 +58,14 @@
         pkgsUnstable = mkUnstable "x86_64-linux";
       in nixpkgs.lib.nixosSystem {
         system = "x86_64-linux";
-        specialArgs = { inherit inputs pkgsUnstable; };
+        specialArgs = { inherit inputs pkgsUnstable dotfilesMeta; };
         modules = [
           host
           home-manager.nixosModules.home-manager
           {
             home-manager.useGlobalPkgs = true;
             home-manager.useUserPackages = true;
-            home-manager.extraSpecialArgs = { inherit inputs pkgsUnstable; };
+            home-manager.extraSpecialArgs = { inherit inputs pkgsUnstable dotfilesMeta; };
             home-manager.backupFileExtension = "backup";
           }
         ];
@@ -69,7 +74,7 @@
     homeConfigurations.tphome = home-manager.lib.homeManagerConfiguration {
       pkgs = nixpkgs.legacyPackages.aarch64-linux;
       extraSpecialArgs = {
-        inherit inputs;
+        inherit inputs dotfilesMeta;
         pkgsUnstable = mkUnstable "aarch64-linux";
       };
       modules = [ ./hosts/tphome/home.nix ];
@@ -91,7 +96,7 @@
         pkgsUnstable = mkUnstable "aarch64-darwin";
       in nix-darwin.lib.darwinSystem {
         system = "aarch64-darwin";
-        specialArgs = { inherit inputs pkgsUnstable; };
+        specialArgs = { inherit inputs pkgsUnstable dotfilesMeta; };
         modules = [
           ./hosts/macbook/default.nix
           home-manager.darwinModules.home-manager
@@ -99,7 +104,7 @@
             home-manager.useGlobalPkgs = true;
             home-manager.useUserPackages = true;
             home-manager.users.migueltaibo = import ./hosts/macbook/home.nix;
-            home-manager.extraSpecialArgs = { inherit inputs pkgsUnstable; };
+            home-manager.extraSpecialArgs = { inherit inputs pkgsUnstable dotfilesMeta; };
             home-manager.backupFileExtension = "backup";
           }
         ];

@@ -104,10 +104,8 @@ in {
       cat = "bat";
       gl = "git log --oneline --graph --all";
 
-      update = if isDarwin
-        then "sudo darwin-rebuild switch --flake ~/Dotfiles#macbook"
-        # On a specialisation boot (NixOS EAC), stay on it.
-        else "sudo nixos-rebuild switch --flake ~/dotfiles $([ -r /etc/specialisation ] && echo --specialisation $(cat /etc/specialisation))";
+      update = "dotfiles update";
+      version = "dotfiles version";
     } // lib.optionalAttrs isDarwin {
       icloud = "cd ~/Library/Mobile\\ Documents/com\\~apple\\~CloudDocs";
     } // lib.optionalAttrs isLinux {

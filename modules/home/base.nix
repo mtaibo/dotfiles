@@ -2,6 +2,7 @@
 # shell, prompt, fastfetch, Neovim, AI CLIs, git/gh and base CLI utilities.
 { pkgs, pkgsUnstable, lib, ... }: {
   imports = [
+    ./dotfiles-cli.nix
     ./shell.nix
     ./starship.nix
     ./fastfetch.nix
