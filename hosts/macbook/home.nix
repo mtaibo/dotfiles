@@ -2,8 +2,8 @@
   imports = [
     ../../modules/home
     ../../modules/home/dev.nix
+    ../../modules/home/blender.nix
     ../../modules/home/browsers/firefox-darwin.nix
-    ../../modules/home/darwin/blender.nix
     ../../modules/home/darwin/swift-apps.nix
   ];
 

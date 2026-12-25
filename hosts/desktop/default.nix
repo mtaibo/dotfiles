@@ -32,7 +32,10 @@
     ../../modules/home/desktop/mangohud.nix
   ];
   home-manager.users.migueltaibo = { config, ... }: {
-    imports = [ ../../modules/home/desktop/assetto-corsa.nix ];
+    imports = [
+      ../../modules/home/blender.nix
+      ../../modules/home/desktop/assetto-corsa.nix
+    ];
     home.file."shared".source = config.lib.file.mkOutOfStoreSymlink "/mnt/shared";
   };
 

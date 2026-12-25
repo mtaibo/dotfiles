@@ -1,27 +1,34 @@
-# Blender on Apple Silicon macOS, plus MCP for Blender so Claude Code can drive it.
+# Blender + MCP for Blender (so Claude Code can drive it), shared between
+# MacBook (official arm64 DMG) and NixOS desktop (pkgsUnstable.blender 5.3.x).
 { pkgs, pkgsUnstable, lib, ... }:
 let
-  version = "5.3.0";
-  series = lib.versions.majorMinor version;
+  inherit (pkgs.stdenv.hostPlatform) isDarwin;
 
-  # nixpkgs' blender is broken on darwin and unstable isn't cached, so repackage
-  # the official signed macOS arm64 DMG.
-  blender = pkgs.stdenvNoCC.mkDerivation {
-    pname = "blender";
-    inherit version;
-    src = pkgs.fetchurl {
-      url = "https://download.blender.org/release/Blender${series}/blender-${version}-macos-arm64.dmg";
-      hash = "sha256-LYArVHZnQeYSzq1QsD67yOtk2txx7akyVz0la4p4RyA=";
-    };
-    nativeBuildInputs = [ pkgs._7zz ];
-    sourceRoot = ".";
-    unpackPhase = "7zz x -snld $src";
-    installPhase = ''
-      mkdir -p $out/Applications
-      cp -R Blender/Blender.app $out/Applications/
-    '';
-    dontFixup = true;
-  };
+  macVersion = "5.3.0";
+  blender =
+    if isDarwin then
+      # nixpkgs' blender is broken on darwin and unstable isn't cached, so
+      # repackage the official signed macOS arm64 DMG.
+      pkgs.stdenvNoCC.mkDerivation {
+        pname = "blender";
+        version = macVersion;
+        src = pkgs.fetchurl {
+          url = "https://download.blender.org/release/Blender${lib.versions.majorMinor macVersion}/blender-${macVersion}-macos-arm64.dmg";
+          hash = "sha256-LYArVHZnQeYSzq1QsD67yOtk2txx7akyVz0la4p4RyA=";
+        };
+        nativeBuildInputs = [ pkgs._7zz ];
+        sourceRoot = ".";
+        unpackPhase = "7zz x -snld $src";
+        installPhase = ''
+          mkdir -p $out/Applications
+          cp -R Blender/Blender.app $out/Applications/
+        '';
+        dontFixup = true;
+      }
+    else
+      pkgsUnstable.blender;
+
+  series = lib.versions.majorMinor blender.version;
 
   mcpVersion = "2.3.1";
   addon = pkgs.fetchurl {
@@ -29,7 +36,9 @@ let
     hash = "sha256-s2PltHZexTiVySvJjzQzUkIGWhZNlbZz8fhDMirE4Ds=";
   };
 
-  blenderDir = "Library/Application Support/Blender/${series}";
+  blenderDir =
+    if isDarwin then "Library/Application Support/Blender/${series}"
+    else ".config/blender/${series}";
   claude = "${pkgsUnstable.claude-code}/bin/claude";
 in {
   home.packages = [ blender pkgs.uv ];
