@@ -1,6 +1,6 @@
 # Written by instalar-laptop: the NVIDIA card.
 { ... }: {
-  imports = [ ../../modules/nixos/desktop/nvidia.nix ];
+  imports = [ ../../modules/nixos/nvidia.nix ];
   hardware.nvidia.prime = {
     offload.enable = true;
     offload.enableOffloadCmd = true;

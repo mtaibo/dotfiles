@@ -1,10 +1,8 @@
 { pkgs, ... }:
 let
   # `mouse reset` (modules/home/desktop/mouse.nix): unplugs and replugs every
-  # Logitech USB receiver in software. The Lightspeed receiver (046d:c539)
-  # sometimes loses the mouse (the kernel logs "logi_dj_hidpp_event: invalid
-  # device index:0" and Hyprland sees no pointer); this brings it back without
-  # touching the cable. Writing to sysfs needs root, so it goes through sudo.
+  # Logitech USB receiver in software when the Lightspeed receiver (046d:c539)
+  # loses the mouse under Hyprland.
   mouseReset = pkgs.writeShellApplication {
     name = "mouse-reset";
     runtimeInputs = [ pkgs.coreutils ];
@@ -24,6 +22,15 @@ let
     '';
   };
 in {
+  # The G502 Lightspeed's hi-res wheel makes libinput drop the first notch
+  # after a change of direction; scroll with plain wheel events instead.
+  environment.etc."libinput/local-overrides.quirks".text = ''
+    [Logitech G502 Lightspeed]
+    MatchVendor=0x046D
+    MatchProduct=0x407F
+    AttrEventCode=-REL_WHEEL_HI_RES;-REL_HWHEEL_HI_RES;
+  '';
+
   environment.systemPackages = [ mouseReset ];
   security.sudo.extraRules = [{
     groups = [ "users" ];

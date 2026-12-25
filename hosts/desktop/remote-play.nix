@@ -1,24 +1,20 @@
-{ config, inputs, lib, pkgs, ... }:
+# Desktop remote gaming: Sunshine (NVENC via CUDA), Tailscale, Wake-on-LAN,
+# Tailscale-only SSH and headless remote-play orchestration (DP-4 off, local
+# keyboard/mouse off, auto-shutdown after 30 min idle).
+{ config, lib, pkgs, pkgsUnstable, ... }:
 let
-  # Remote mode (brain: projects/dotfiles/remote-gaming-plan.md): when tphome woke
-  # the desktop (`wol desktop [user]`), it logs that user in on its own, streams
-  # a headless output instead of the monitor and ignores the local keyboard and
-  # mouse. A normal boot (power button) never enters it. Lives in /run, so it
-  # ends with the next reboot.
   run = "/run/remote-play";
   wakeUrl = "http://192.168.1.160:8770/wake"; # tphome, hosts/tphome/home.nix
   hyprctl = "${config.programs.hyprland.package}/bin/hyprctl";
   jq = "${pkgs.jq}/bin/jq";
+  grep = "${pkgs.gnugrep}/bin/grep";
 
-  # Before the login screen: did tphome just wake us? A record is used once
-  # (the last one used is kept in /var/lib/remote-play) and only within 10 min.
   detect = pkgs.writeShellScript "remote-play-detect" ''
     set -u
     PATH=${lib.makeBinPath [ pkgs.coreutils pkgs.curl pkgs.gnused ]}
     mkdir -p ${run} /var/lib/remote-play
     rm -f ${run}/user
     : > ${run}/sddm.conf
-    # Any HTTP answer (even 404) means tphome is up: stop waiting.
     for _ in $(seq 10); do
       code=$(curl -sS -D ${run}/headers -o ${run}/wake -w '%{http_code}' --max-time 1 ${wakeUrl} 2>/dev/null)
       [ "$code" != 000 ] && break
@@ -28,8 +24,6 @@ let
     read -r user time < ${run}/wake || exit 0
     case "$user" in migueltaibo|pablotaibo) ;; *) exit 0 ;; esac
     case "$time" in "" | *[!0-9]*) exit 0 ;; esac
-    # tphome's clock, from its answer: this early ours isn't synchronised yet
-    # (it was an hour ahead, so every record looked too old).
     sent=$(sed -n 's/^[Dd]ate: *//p' ${run}/headers | tr -d '\r')
     [ -n "$sent" ] && now=$(date -d "$sent" +%s) || exit 0
     last=$(cat /var/lib/remote-play/last 2>/dev/null || echo 0)
@@ -41,19 +35,14 @@ let
     echo "remote boot for $user"
   '';
 
-  # Is this graphical session the remote one?
   isRemote = ''[ -e ${run}/user ] && [ "$(cat ${run}/user)" = "$USER" ]'';
 
-  # Disables every keyboard and mouse but Sunshine's virtual ones (and other
-  # virtual keyboards apps create). Run again on each stream, for devices
-  # plugged in meanwhile.
   localInputOff = ''
     ${hyprctl} devices -j | ${jq} -r '(.keyboards + .mice)[].name' |
-      grep -vE '^(libvirtualhid|hl-virtual-keyboard)' |
+      ${grep} -vE '^(libvirtualhid|hl-virtual-keyboard)' |
       while read -r dev; do ${hyprctl} keyword "device[$dev]:enabled" false >/dev/null; done
   '';
 
-  # Start of the remote session: a headless output, the monitor off, local input off.
   session = pkgs.writeShellScript "remote-play-session" ''
     ${isRemote} || exit 0
     ${hyprctl} output create headless REMOTE
@@ -62,17 +51,16 @@ let
     ${localInputOff}
   '';
 
-  # Sunshine runs this before each stream: the headless output takes the
-  # client's size and refresh rate.
   stream = pkgs.writeShellScript "remote-play-stream" ''
     ${isRemote} || exit 0
-    ${hyprctl} keyword monitor "REMOTE,''${SUNSHINE_CLIENT_WIDTH}x''${SUNSHINE_CLIENT_HEIGHT}@''${SUNSHINE_CLIENT_FPS},0x0,1"
+    w=''${SUNSHINE_CLIENT_WIDTH:-1920}
+    h=''${SUNSHINE_CLIENT_HEIGHT:-1080}
+    fps=''${SUNSHINE_CLIENT_FPS:-60}
+    ${hyprctl} keyword monitor "REMOTE,''${w}x''${h}@''${fps},0x0,1"
     ${hyprctl} keyword monitor DP-4,disable
     ${localInputOff}
   '';
 
-  # Remote mode with no Moonlight client for 30 min (since boot or since the
-  # last disconnect): shut down.
   idle = pkgs.writeShellScript "remote-play-idle" ''
     PATH=${lib.makeBinPath [ pkgs.coreutils pkgs.gawk config.systemd.package ]}
     [ -e ${run}/user ] || exit 0
@@ -93,31 +81,48 @@ let
   sunshineFormat = pkgs.formats.keyValue { };
   sunshineSettings = config.services.sunshine.settings;
   localConf = sunshineFormat.generate "sunshine.conf" sunshineSettings;
-  # Remote mode captures the headless output with wlr-screencopy (KMS only sees
-  # real connectors); with DP-4 off it is output 0.
   remoteConf = sunshineFormat.generate "sunshine-remote.conf" (sunshineSettings // {
     capture = "wlr";
     output_name = "0";
     global_prep_cmd = builtins.toJSON [ { do = "${stream}"; undo = ""; } ];
   });
 in {
-  # Tailscale: the Mac reaches Sunshine at `desktop` (MagicDNS) without opening
-  # router ports. First time, on the desktop: `sudo tailscale up`.
+  services.sunshine = {
+    enable = true;
+    package = pkgsUnstable.sunshine.override {
+      cudaSupport = true;
+      cudaPackages = pkgsUnstable.cudaPackages;
+    };
+    autoStart = true;
+    capSysAdmin = true;
+    settings.capture = "kms";
+    settings.csrf_allowed_origins = "https://desktop:47990,https://100.72.243.69:47990";
+    openFirewall = true;
+    applications.apps = [
+      {
+        name = "Desktop";
+        image-path = "desktop.png";
+      }
+      {
+        name = "GTA VI";
+        cmd = "/run/current-system/sw/bin/gta6 run";
+        auto-detach = "false";
+      }
+      {
+        name = "Apagar";
+        detached = [ "/run/current-system/sw/bin/systemctl poweroff" ];
+      }
+    ];
+  };
+
   services.tailscale = {
     enable = true;
-    # From unstable: 25.11 ships 1.90.9, which the admin console flags as
-    # out of date (unstable has 1.106.x).
-    package = inputs.nixpkgs-unstable.legacyPackages.${pkgs.stdenv.hostPlatform.system}.tailscale;
-    # UDP 41641, so peers can connect directly instead of through a DERP relay.
+    package = pkgsUnstable.tailscale;
     openFirewall = true;
   };
 
-  # Wake-on-LAN on the onboard RTL8125 (also needs ErP off and Wake on LAN / PME
-  # on in the BIOS). MAC 74:56:3c:2b:f6:5a, used by `wol` on tphome.
   networking.interfaces.enp4s0.wakeOnLan.enable = true;
 
-  # SSH only over Tailscale, keys only (the ones on github.com/mtaibo.keys):
-  # `desktop off` from the Mac.
   services.openssh = {
     enable = true;
     openFirewall = false;
@@ -128,10 +133,8 @@ in {
     };
   };
   networking.firewall.interfaces.tailscale0.allowedTCPPorts = [ 22 ];
-  users.users.migueltaibo.openssh.authorizedKeys.keyFiles = [ ../../../assets/ssh/authorized_keys ];
+  users.users.migueltaibo.openssh.authorizedKeys.keyFiles = [ ../../assets/ssh/authorized_keys ];
 
-  # Shutting down over SSH isn't an active local session, so polkit would ask
-  # for a password: let migueltaibo do it (and with Pablo logged in).
   security.polkit.extraConfig = ''
     polkit.addRule(function (action, subject) {
       if (action.id.indexOf("org.freedesktop.login1.power-off") == 0 &&
@@ -154,8 +157,6 @@ in {
     };
   };
 
-  # SDDM reads /etc/sddm.conf.d too: autologin only when remote-play-detect
-  # wrote it (an empty file otherwise).
   environment.etc."sddm.conf.d/remote-play.conf".source = "${run}/sddm.conf";
 
   systemd.user.services.remote-play-session = {
@@ -172,7 +173,6 @@ in {
     };
   };
 
-  # Sunshine picks its configuration at start: the remote one in remote mode.
   systemd.user.services.sunshine = {
     after = [ "remote-play-session.service" ];
     serviceConfig.ExecStart = lib.mkForce (pkgs.writeShellScript "sunshine-start" ''

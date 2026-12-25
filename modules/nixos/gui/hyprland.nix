@@ -1,4 +1,4 @@
-{ lib, pkgs, ... }: {
+{ config, lib, pkgs, ... }: {
   programs.hyprland = {
     enable = true;
     xwayland.enable = true;
@@ -10,18 +10,15 @@
   # blanking wanted, and without a config it just crashed on every login.
   services.hypridle.enable = lib.mkForce false;
 
-  # Reboots used to hang: the document portal's FUSE mount sometimes never
-  # finishes stopping, and the user manager waited the default 90 s for it.
-  # Give it 5 s, and cap every user service at 10 s so no other one can
-  # stall a shutdown for long either.
+  # Cap user service stop timeouts so hanging FUSE portals cannot stall reboots.
   systemd.user.services.xdg-document-portal.serviceConfig.TimeoutStopSec = "5s";
   systemd.user.extraConfig = "DefaultTimeoutStopSec=10s";
 
   environment.sessionVariables = {
     NIXOS_OZONE_WL = "1";
     MOZ_ENABLE_WAYLAND = "1";
-    XCURSOR_THEME = "Bibata-Modern-Classic";
-    XCURSOR_SIZE = "24";
+    XCURSOR_THEME = config.stylix.cursor.name;
+    XCURSOR_SIZE = toString config.stylix.cursor.size;
   };
 
   environment.systemPackages = with pkgs; [

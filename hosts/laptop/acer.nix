@@ -1,14 +1,10 @@
-# The turbo button on the Acer Predator Helios 300 (PH315-54): the kernel's
-# acer-wmi only knows its sibling, the PH315-53, so on this model the button
-# does nothing. This builds acer-wmi from the running kernel's own source with
-# the PH315-54 added next to the PH315-53 (same two fans, same WMI calls); the
-# button then toggles fans at full speed plus the CPU/GPU overclock and its LED.
-# Matches what JafarAkhondali/acer-predator-turbo-and-rgb-keyboard-linux-module
-# tested on this model.
-# Only this one module is compiled, not the whole kernel.
+# Acer Predator Helios 300 (PH315-54) firmware/WMI support: patched acer-wmi
+# for the normal boot (turbo button, fans, platform profiles), predator_v4=1
+# for Bazzite's signed acer_wmi in EAC boots, and GameMode profile switching.
 { config, pkgs, ... }:
 let
   kernel = config.boot.kernelPackages.kernel;
+  ppd = "${config.services.power-profiles-daemon.package}/bin/powerprofilesctl";
 
   acer-wmi = pkgs.stdenv.mkDerivation {
     pname = "acer-wmi-ph315-54";
@@ -20,9 +16,6 @@ let
     '';
 
     postPatch = ''
-      # Its own quirk: the PH315-53's turbo and fans, plus the Predator Sense
-      # v4 calls this model also answers, which give fan speed readings
-      # (sensors) and a platform profile power-profiles-daemon can drive.
       substituteInPlace acer-wmi.c --replace-fail \
         'static struct quirk_entry quirk_acer_predator_v4 = {' \
         'static struct quirk_entry quirk_acer_predator_ph315_54 = {
@@ -53,7 +46,6 @@ static struct quirk_entry quirk_acer_predator_v4 = {'
         M=$PWD ARCH=${pkgs.stdenv.hostPlatform.linuxArch} modules
     '';
 
-    # "updates" wins over the kernel's own acer-wmi.
     installPhase = ''
       install -Dm444 acer-wmi.ko \
         $out/lib/modules/${kernel.modDirVersion}/updates/acer-wmi.ko
@@ -61,4 +53,13 @@ static struct quirk_entry quirk_acer_predator_v4 = {'
   };
 in {
   boot.extraModulePackages = [ acer-wmi ];
+
+  # Switch to Acer's "performance" (Turbo) profile while a game runs.
+  dotfiles.gamemode.start = [ "${ppd} set performance" ];
+  dotfiles.gamemode.end = [ "${ppd} set balanced" ];
+
+  # Bazzite's signed acer_wmi supports Predator Sense v4 behind this option.
+  specialisation.eac.configuration.boot.extraModprobeConfig = ''
+    options acer_wmi predator_v4=1
+  '';
 }

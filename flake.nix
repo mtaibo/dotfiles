@@ -42,46 +42,39 @@
 
   outputs = inputs@{ self, nixpkgs, home-manager, nix-darwin, ... }:
   let
+    mkUnstable = system: import inputs.nixpkgs-unstable {
+      inherit system;
+      config.allowUnfree = true;
+    };
+
     # The NixOS machines: the same system, each with its own host file.
-    workstation = host: nixpkgs.lib.nixosSystem {
-      system = "x86_64-linux";
-      specialArgs = { inherit inputs; };
-      modules = [
-        host
-        inputs.claude-desktop.nixosModules.default
-        home-manager.nixosModules.home-manager
-        {
-          home-manager.useGlobalPkgs = true;
-          home-manager.useUserPackages = true;
-          home-manager.extraSpecialArgs = {
-            inherit inputs;
-            pkgsUnstable = import inputs.nixpkgs-unstable {
-              system = "x86_64-linux";
-              config.allowUnfree = true;
-            };
-          };
-        }
-      ];
-    };
+    workstation = host:
+      let
+        pkgsUnstable = mkUnstable "x86_64-linux";
+      in nixpkgs.lib.nixosSystem {
+        system = "x86_64-linux";
+        specialArgs = { inherit inputs pkgsUnstable; };
+        modules = [
+          host
+          home-manager.nixosModules.home-manager
+          {
+            home-manager.useGlobalPkgs = true;
+            home-manager.useUserPackages = true;
+            home-manager.extraSpecialArgs = { inherit inputs pkgsUnstable; };
+            home-manager.backupFileExtension = "backup";
+          }
+        ];
+      };
   in {
-    homeConfigurations = {
-      migueltaibo = home-manager.lib.homeManagerConfiguration {
-        pkgs = nixpkgs.legacyPackages.aarch64-darwin;
-        extraSpecialArgs = { inherit inputs; };
-        modules = [ ./hosts/macbook/home.nix ];
+    homeConfigurations.tphome = home-manager.lib.homeManagerConfiguration {
+      pkgs = nixpkgs.legacyPackages.aarch64-linux;
+      extraSpecialArgs = {
+        inherit inputs;
+        pkgsUnstable = mkUnstable "aarch64-linux";
       };
-      tphome = home-manager.lib.homeManagerConfiguration {
-        pkgs = nixpkgs.legacyPackages.aarch64-linux;
-        extraSpecialArgs = {
-          inherit inputs;
-          pkgsUnstable = import inputs.nixpkgs-unstable {
-            system = "aarch64-linux";
-            config.allowUnfree = true;
-          };
-        };
-        modules = [ ./hosts/tphome/home.nix ];
-      };
+      modules = [ ./hosts/tphome/home.nix ];
     };
+
     nixosConfigurations.desktop = workstation ./hosts/desktop/default.nix;
     nixosConfigurations.laptop = workstation ./hosts/laptop/default.nix;
     nixosConfigurations.installer = nixpkgs.lib.nixosSystem {
@@ -89,28 +82,27 @@
       specialArgs = { inherit inputs; };
       modules = [ ./hosts/installer/default.nix ];
     };
+
     packages.x86_64-linux.installer =
       self.nixosConfigurations.installer.config.system.build.isoImage;
-    darwinConfigurations.macbook = nix-darwin.lib.darwinSystem {
-      system = "aarch64-darwin";
-      specialArgs = { inherit inputs; };
-      modules = [
-        ./hosts/macbook/default.nix
-        home-manager.darwinModules.home-manager
-        {
-          home-manager.useGlobalPkgs = true;
-          home-manager.useUserPackages = true;
-          home-manager.users.migueltaibo = import ./hosts/macbook/home.nix;
-          home-manager.extraSpecialArgs = {
-            inherit inputs;
-            pkgsUnstable = import inputs.nixpkgs-unstable {
-              system = "aarch64-darwin";
-              config.allowUnfree = true;
-            };
-          };
-          home-manager.backupFileExtension = "backup";
-        }
-      ];
-    };
+
+    darwinConfigurations.macbook =
+      let
+        pkgsUnstable = mkUnstable "aarch64-darwin";
+      in nix-darwin.lib.darwinSystem {
+        system = "aarch64-darwin";
+        specialArgs = { inherit inputs pkgsUnstable; };
+        modules = [
+          ./hosts/macbook/default.nix
+          home-manager.darwinModules.home-manager
+          {
+            home-manager.useGlobalPkgs = true;
+            home-manager.useUserPackages = true;
+            home-manager.users.migueltaibo = import ./hosts/macbook/home.nix;
+            home-manager.extraSpecialArgs = { inherit inputs pkgsUnstable; };
+            home-manager.backupFileExtension = "backup";
+          }
+        ];
+      };
   };
 }

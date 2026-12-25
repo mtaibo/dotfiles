@@ -102,7 +102,7 @@ if [ -n "$nvidia" ]; then
   {
     echo "# Written by instalar-laptop: the NVIDIA card."
     echo "{ ... }: {"
-    echo "  imports = [ ../../modules/nixos/desktop/nvidia.nix ];"
+    echo "  imports = [ ../../modules/nixos/nvidia.nix ];"
     if [ -n "$intel$amd" ]; then
       echo "  hardware.nvidia.prime = {"
       echo "    offload.enable = true;"

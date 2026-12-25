@@ -1,15 +1,23 @@
-# Same system as the desktop on a laptop. The installer on the USB
-# (hosts/installer) writes the files only this machine can know:
-# hardware-configuration.nix, windows.nix (where Windows boots from) and,
-# when it has an NVIDIA card, gpu.nix.
-{ config, lib, pkgs, ... }:
+# Acer Predator Helios 300 (PH315-54) running the shared NixOS workstation.
+# The USB installer (hosts/installer) generates hardware-configuration.nix,
+# windows.nix and gpu.nix for this machine.
+{ lib, pkgs, ... }:
 let
   optionalFile = f: lib.optional (builtins.pathExists f) f;
 in {
-  imports = [ ../../modules/nixos/workstation.nix ../../modules/nixos/eac.nix ./acer-turbo.nix ./performance.nix ./external-monitor.nix ./windows-boot.nix ./headset.nix ]
-    ++ optionalFile ./hardware-configuration.nix
-    ++ optionalFile ./windows.nix
-    ++ optionalFile ./gpu.nix;
+  imports = [
+    ../../modules/nixos/workstation.nix
+    ../../modules/nixos/gaming/eac.nix
+    ../../modules/nixos/gaming/fortnite.nix
+    ./acer.nix
+    ./gpu-tuning.nix
+    ./display.nix
+    ./windows-boot.nix
+    ./audio.nix
+  ]
+  ++ optionalFile ./hardware-configuration.nix
+  ++ optionalFile ./windows.nix
+  ++ optionalFile ./gpu.nix;
 
   options.dotfiles.windowsEsp = lib.mkOption {
     type = lib.types.nullOr lib.types.str;
@@ -20,9 +28,8 @@ in {
   config = {
     networking.hostName = "laptop";
 
-    # The laptop's own panel doesn't light up. Switched off from boot, so the
-    # console, the login screen and Hyprland all go to the external monitor
-    # instead of drawing on a dark screen. Drop this if the panel gets fixed.
+    # Internal panel doesn't light up; disable at kernel level so console, SDDM
+    # and Hyprland go straight to the external monitor. Drop if repaired.
     boot.kernelParams = [ "video=eDP-1:d" ];
 
     hardware.enableRedistributableFirmware = true;

@@ -1,5 +1,5 @@
 # One design for the lock screen (hyprlock, modules/home/desktop/hyprlock.nix)
-# and the login screen (SDDM theme, modules/nixos/desktop/greeter.nix), so the
+# and the login screen (SDDM theme, modules/nixos/gui/greeter.nix), so the
 # two look identical. Positions are pixel offsets from the screen centre with
 # y pointing up, and font sizes are points, both the way hyprlock reads them.
 # `colors` is Stylix's palette (config.lib.stylix.colors) and `font` its UI font.

@@ -1,6 +1,7 @@
-# Everything the NixOS machines (desktop, laptop) share: users, Hyprland,
-# Secure Boot, audio, printing… Each host adds its hardware on top.
-{ config, lib, pkgs, inputs, options, ... }:
+# Base NixOS workstation shared by desktop and laptop: users, Hyprland,
+# Stylix, Secure Boot, Steam, audio, printing and Docker.
+# Each host layers its own hardware and services under hosts/<name>/.
+{ lib, pkgs, inputs, options, ... }:
 let
   people = {
     migueltaibo = { description = "Miguel Taibo"; uid = 1000; };
@@ -9,13 +10,13 @@ let
 in {
   imports = [
     ./boot.nix
-    ./networking.nix
-    ./desktop/hyprland.nix
-    ./desktop/stylix.nix
-    ./desktop/greeter.nix
-    ./desktop/steam.nix
-    ./desktop/mouse-reset.nix
+    ./gui/hyprland.nix
+    ./gui/stylix.nix
+    ./gui/greeter.nix
+    ./gui/peripherals.nix
+    ./gaming/steam.nix
     inputs.lanzaboote.nixosModules.lanzaboote
+    inputs.claude-desktop.nixosModules.default
   ];
 
   system.stateVersion = "25.11";
@@ -23,14 +24,17 @@ in {
   nix.settings.experimental-features = [ "nix-command" "flakes" ];
   nixpkgs.config.allowUnfree = true;
 
+  networking.networkmanager.enable = true;
+
+  # Compressed RAM swap keeps 16 GB hosts (laptop) from OOMing in heavy games
+  # while costing nothing when unused on 32 GB hosts.
+  zramSwap.enable = true;
+
   programs.claude-desktop.enable = true;
 
-  # Lets dynamically linked binaries built for generic Linux run as-is
-  # (e.g. the native helper VS Code extensions like Claude Code ship).
+  # Lets dynamically linked binaries built for generic Linux run as-is,
+  # including the native TPCloud GUI client (Rust + iced).
   programs.nix-ld.enable = true;
-  # Graphical ones too: the TPCloud app (from tpcloud's /get, Rust + iced) loads
-  # Wayland, xkbcommon, Vulkan/GL and X11 when it starts; without them it stops
-  # with «NoWaylandLib». nix-ld's defaults are kept, these are added.
   programs.nix-ld.libraries = options.programs.nix-ld.libraries.default ++ (with pkgs; [
     wayland
     libxkbcommon
@@ -59,17 +63,23 @@ in {
   };
   console.keyMap = "es";
 
-  # Every user gets the same account and the same setup (modules/home plus
-  # the desktop modules); only the name changes. Login: SDDM, ←/→ picks one.
   users.users = lib.mapAttrs (_: { description, uid }: {
     isNormalUser = true;
     inherit description uid;
     extraGroups = [ "networkmanager" "wheel" "gamemode" ];
     shell = pkgs.zsh;
   }) people;
-  home-manager.users = lib.mapAttrs (_: _: {
-    imports = [ ../home ../home/desktop ];
-  }) people;
+
+  # Both accounts share the graphical desktop, browser, terminal, OBS, Cider,
+  # TPCloud and games; university dev toolchains and full Neovim IDE are for
+  # migueltaibo only.
+  home-manager.users = {
+    migueltaibo.imports = [ ../home ../home/dev.nix ../home/desktop ];
+    pablotaibo = {
+      imports = [ ../home ../home/desktop ];
+      dotfiles.nvim.ide = false;
+    };
+  };
   dotfiles.steam.users = lib.mapAttrs (_: p: p.uid) people;
   programs.zsh.enable = true;
 
@@ -83,35 +93,23 @@ in {
     enable = true;
     config = {
       user.name = "Miguel Taibo";
-      user.email = "miguel.taibo@icloud.com";
+      user.email = "dev@migueltaibo.com";
       init.defaultBranch = "main";
     };
   };
 
   virtualisation.docker.enable = true;
 
-  fonts.packages = with pkgs; [
-    nerd-fonts.fira-code
-  ];
-
   environment.systemPackages = with pkgs; [
-    neovim
-    git
     gh
     docker-client
     docker-compose
-    cifs-utils
     python3
-    # Minecraft Java launcher (Microsoft login, brings its own Java per version).
     prismlauncher
   ];
 
-  # TPCloud's gateway (Caddy on the Pi) signs cloud.local with its own local
-  # CA. Trusting its root (public certificate only, valid until 2036) lets
-  # the brain MCP and anything else reach TPCloud over the LAN when the public
-  # address is unreachable (e.g. ISPs blocking Cloudflare IP ranges). Node
-  # programs like Claude Code ship their own CA list and ignore the system's
-  # unless NODE_EXTRA_CA_CERTS points at it.
+  # Trust TPCloud's local root CA (for LAN access to cloud.local) and point
+  # Node runtimes (Claude Code, etc.) at the system bundle.
   security.pki.certificateFiles = [ ../../assets/certs/tpcloud-root.crt ];
   environment.variables.NODE_EXTRA_CA_CERTS = "/etc/ssl/certs/ca-certificates.crt";
 
@@ -123,21 +121,10 @@ in {
     enable32Bit = true;
   };
 
-  # The G502 Lightspeed's hi-res wheel makes libinput drop the first notch
-  # after a change of direction; scroll with the plain wheel events instead.
-  environment.etc."libinput/local-overrides.quirks".text = ''
-    [Logitech G502 Lightspeed]
-    MatchVendor=0x046D
-    MatchProduct=0x407F
-    AttrEventCode=-REL_WHEEL_HI_RES;-REL_HWHEEL_HI_RES;
-  '';
-
   hardware.bluetooth.enable = true;
   services.blueman.enable = true;
 
   services.printing.enable = true;
-  # The ET-2850 has no IPP-over-USB interface and no PPD exists for it (the
-  # ET-2840 one printed blank pages), so it is used driverless over the network.
   services.avahi = {
     enable = true;
     nssmdns4 = true;
@@ -152,21 +139,23 @@ in {
     ];
     ensureDefaultPrinter = "Epson_ET-2850";
   };
-  # lpadmin resolves the .local name over mDNS, which fails while avahi has not
-  # discovered the printer yet (right after boot or a switch, or if it is
-  # asleep): wait for the name to resolve and keep retrying instead of failing
-  # the whole switch.
+  # Wait briefly for mDNS discovery after boot/switch, but stop retrying after a
+  # few attempts so the laptop doesn't burn battery polling off the home LAN.
   systemd.services.ensure-printers = {
     after = [ "avahi-daemon.service" "network-online.target" ];
     wants = [ "network-online.target" ];
     path = [ pkgs.glibc.getent ];
     serviceConfig = {
-      ExecStartPre = "${pkgs.bash}/bin/bash -c 'for i in $(seq 30); do getent hosts EPSONACE025.local && exit 0; sleep 2; done; exit 1'";
+      ExecStartPre = "${pkgs.bash}/bin/bash -c 'for i in $(seq 15); do getent hosts EPSONACE025.local && exit 0; sleep 2; done; exit 1'";
       Restart = "on-failure";
       RestartSec = 10;
     };
-    unitConfig.StartLimitIntervalSec = 0;
+    unitConfig = {
+      StartLimitIntervalSec = 120;
+      StartLimitBurst = 3;
+    };
   };
+
   services.pulseaudio.enable = false;
   security.rtkit.enable = true;
   services.pipewire = {

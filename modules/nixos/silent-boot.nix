@@ -1,6 +1,5 @@
 # A black screen from the firmware logo to the login screen: no boot menu,
-# no kernel, stage 1/2 or activation text. Was part of boot-menu.nix (rEFInd)
-# until the menu was turned off with Windows (2026-12-11).
+# no kernel, stage 1/2 or activation text.
 { pkgs, ... }:
 let
   # Plymouth theme that only paints the screen black. Its .plymouth file
