@@ -55,7 +55,7 @@ One `flake.nix` builds four distinct machines from shared modules, theming the e
 
 ## Architecture
 
-Each host imports shared user tooling from `modules/home/` (Zsh, Starship, Kitty, LazyVim, VS Code, Rust, Java, OCaml, Claude, Antigravity and `pull`), while Linux workstations layer `modules/nixos/` and `modules/home/desktop/` on top. Plain configs in `assets/` are symlinked directly into `~/.config`.
+Each host imports shared user tooling from `modules/home/` (Zsh, Starship, unified Kitty and Firefox, LazyVim, Rust, Java, OCaml, Claude, Antigravity and `pull`), while Linux workstations layer `modules/nixos/` and `modules/home/desktop/` on top and keep hardware-specific modules inside `hosts/<name>/`. Plain configs and Lua files in `assets/` are symlinked directly into `~/.config`.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./assets/architecture-dark.svg" />
@@ -68,10 +68,11 @@ Each host imports shared user tooling from `modules/home/` (Zsh, Starship, Kitty
     <strong>Browse</strong> &nbsp;·&nbsp;
     <a href="flake.nix">flake.nix</a> &nbsp;·&nbsp;
     <a href="hosts/">hosts</a> &nbsp;·&nbsp;
+    <a href="modules/common/">modules/common</a> &nbsp;·&nbsp;
     <a href="modules/home/">modules/home</a> &nbsp;·&nbsp;
     <a href="modules/nixos/">modules/nixos</a> &nbsp;·&nbsp;
-    <a href="assets/">assets</a> &nbsp;·&nbsp;
-    <a href="scripts/">scripts</a>
+    <a href="modules/darwin/">modules/darwin</a> &nbsp;·&nbsp;
+    <a href="assets/">assets</a>
   </sub>
 </p>
 
