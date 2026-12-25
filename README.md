@@ -77,7 +77,7 @@ Each host imports shared user tooling from `modules/home/` (Zsh, Starship, Kitty
 
 ## How it was built
 
-Started in May 2026 and evolved across 435+ commits from basic shell dotfiles into a full multi-host Nix flake covering Apple Silicon, dual-boot and later NixOS-only desktop hardware (NVIDIA VRR, EAC gaming, Lanzaboote Secure Boot, custom USB ISO) and a headless Raspberry Pi, iterated with Claude and Antigravity.
+Started in May 2026 and evolved across 460+ commits from basic shell dotfiles into a full multi-host Nix flake covering Apple Silicon, dual-boot and later NixOS-only desktop hardware (NVIDIA VRR, EAC gaming, Lanzaboote Secure Boot, custom USB ISO) and a headless Raspberry Pi, iterated with Claude and Antigravity.
 
 ## How to run
 
