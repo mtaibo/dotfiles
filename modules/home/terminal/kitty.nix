@@ -89,4 +89,13 @@ in {
   };
 
   xdg.configFile."kitty/tab_bar.py".source = ../../../assets/kitty/tab_bar.py;
+
+  # Migration from the old Darwin setup that symlinked ~/.config/kitty directly
+  # to a read-only /nix/store directory: unlink it before Home Manager creates
+  # individual files inside ~/.config/kitty/.
+  home.activation.migrateKittyDir = lib.hm.dag.entryBefore [ "checkLinkTargets" ] ''
+    if [ -L "$HOME/.config/kitty" ]; then
+      $DRY_RUN_CMD rm "$HOME/.config/kitty"
+    fi
+  '';
 }
