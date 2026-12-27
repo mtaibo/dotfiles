@@ -32,6 +32,9 @@
   home-manager.sharedModules = [
     ../../modules/home/desktop/mangohud.nix
     ../../tools/desktop
+    # Reloading Hyprland's config (every `update` does) turns the monitor, keyboard
+    # and mouse back on: off again if the remote mode is on.
+    { wayland.windowManager.hyprland.settings.exec = [ "systemctl --user try-restart remote-play-session.service" ]; }
   ];
   home-manager.users.migueltaibo = { config, ... }: {
     imports = [
