@@ -3,6 +3,7 @@
     ../../modules/home
     ../../modules/home/dev.nix
     ../../modules/home/blender.nix
+    ../../modules/home/desktop-cli.nix
     ../../modules/home/browsers/firefox-darwin.nix
     ../../modules/home/darwin/swift-apps.nix
   ];
@@ -54,30 +55,4 @@
       };
     };
   };
-
-  # `desktop on [miguel|pablo]` / `off` / `status`: wakes and shuts down the
-  # NixOS desktop remotely via tphome + Tailscale.
-  home.packages = [
-    (pkgs.writeShellScriptBin "desktop" ''
-      set -u
-      up() { /usr/bin/nc -z -G 2 desktop 47989 >/dev/null 2>&1; }
-      case "''${1:-status}" in
-        on)
-          if up; then echo "El sobremesa ya está encendido."; exit 0; fi
-          ssh tphome "~/.nix-profile/bin/wol desktop ''${2:-miguel}" >/dev/null || exit 1
-          printf "Encendiendo el sobremesa"
-          for _ in $(seq 60); do
-            if up; then printf "\nListo: Sunshine responde en desktop.\n"; exit 0; fi
-            printf "."; sleep 3
-          done
-          printf "\nNo responde tras 3 min (¿BIOS sin Wake on LAN, o Tailscale?).\n"; exit 1 ;;
-        off)
-          up || { echo "El sobremesa ya está apagado."; exit 0; }
-          ssh desktop systemctl poweroff && echo "Apagando el sobremesa." ;;
-        status)
-          if up; then echo "Encendido."; else echo "Apagado (o sin conexión)."; fi ;;
-        *) echo "uso: desktop on [miguel|pablo] | off | status" >&2; exit 2 ;;
-      esac
-    '')
-  ];
 }

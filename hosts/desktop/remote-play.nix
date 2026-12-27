@@ -5,6 +5,8 @@
 let
   run = "/run/remote-play";
   machine = "/run/tpcloud-machine"; # TPCloud's Machines reads this computer's mode from its `mode` file
+  piAddress = "100.117.91.125"; # tphome over Tailscale
+  piKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDcy59zApxL2vtZEPRdpSRJYyH7NpYgY8PYRhwhFgN2n";
   wakeUrl = "http://192.168.1.160:8770/wake"; # tphome, hosts/tphome/home.nix
   hyprctl = "${config.programs.hyprland.package}/bin/hyprctl";
   jq = "${pkgs.jq}/bin/jq";
@@ -69,7 +71,8 @@ let
     [ -e ${run}/user ] || exit 0
     now=$(date +%s)
     # An open SSH connection or a running Claude (e.g. detached in tmux) counts as use.
-    if [ -n "$(ss -Htn state established 'sport = :22')" ] || pgrep -x '\.claude-wrapped|claude' >/dev/null; then
+    # The Pi's don't: it only asks how the desktop is (desktop-control).
+    if [ -n "$(ss -Htn state established 'sport = :22' | awk '$4 !~ /^\[?(::ffff:)?${lib.escapeRegex piAddress}\]?:/')" ] || pgrep -x '\.claude-wrapped|claude' >/dev/null; then
       echo "$now" > ${run}/active
       exit 0
     fi
@@ -86,6 +89,33 @@ let
       echo "remote mode idle for 30 min: shutting down"
       systemctl poweroff
     fi
+  '';
+
+  # `desktop-control info|off`: what the `desktop` command (modules/home/desktop-cli.nix)
+  # asks this computer. As the Pi's forced SSH command, it's all its key can do.
+  control = pkgs.writeShellScriptBin "desktop-control" ''
+    PATH=${lib.makeBinPath [ pkgs.coreutils pkgs.gawk pkgs.iproute2 pkgs.procps config.systemd.package ]}
+    case "''${SSH_ORIGINAL_COMMAND:-''${1:-}}" in
+      off) exec systemctl poweroff ;;
+      info | "desktop-control info" | */bin/desktop-control\ info) ;;
+      *) echo "usage: desktop-control info|off" >&2; exit 2 ;;
+    esac
+    echo "mode=$(cat ${machine}/mode 2>/dev/null || { [ -e ${run}/user ] && echo "remote $(cat ${run}/user)"; } || echo local)"
+    echo "uptime=$(cut -d. -f1 /proc/uptime)"
+    session=$(loginctl show-seat seat0 -p ActiveSession --value 2>/dev/null)
+    [ -n "$session" ] && echo "user=$(loginctl show-session "$session" -p Name --value)"
+    # Neither the Pi nor the connection asking counts as someone using it.
+    echo "ssh=$(ss -Htn state established 'sport = :22' |
+      awk -v pi="${piAddress}" -v me="''${SSH_CONNECTION:-}" '
+        BEGIN { split(me, c, " ") }
+        { peer = $4; port = peer; sub(/.*:/, "", port); sub(/:[^:]*$/, "", peer); gsub(/[][]/, "", peer) }
+        peer != pi && !(peer == c[1] && port == c[2]) { n++ }
+        END { print n + 0 }')"
+    pgrep -x '\.claude-wrapped|claude' >/dev/null && echo claude=1
+    [ "$(systemctl --user is-active gta6 2>/dev/null)" = active ] && echo game=1
+    journalctl -b -q _SYSTEMD_USER_UNIT=sunshine.service -g 'CLIENT (CONNECTED|DISCONNECTED)' 2>/dev/null |
+      tail -n 1 | awk '/CLIENT CONNECTED/ { print "stream=1" }'
+    exit 0
   '';
 
   sunshineFormat = pkgs.formats.keyValue { };
@@ -147,6 +177,11 @@ in {
   };
   networking.firewall.interfaces.tailscale0.allowedTCPPorts = [ 22 ];
   users.users.migueltaibo.openssh.authorizedKeys.keyFiles = [ ../../assets/ssh/authorized_keys ];
+  # The Pi may only ask for the state and shut it down, never open a shell.
+  users.users.migueltaibo.openssh.authorizedKeys.keys = [
+    ''from="${piAddress}",restrict,command="${control}/bin/desktop-control" ${piKey} tphome''
+  ];
+  environment.systemPackages = [ control ];
 
   security.polkit.extraConfig = ''
     polkit.addRule(function (action, subject) {
