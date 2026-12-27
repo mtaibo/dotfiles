@@ -62,6 +62,23 @@ def read_info() -> dict[str, str]:
     return dict(line.split("=", 1) for line in out.splitlines() if "=" in line) if code == 0 else {}
 
 
+def monitor() -> str:
+    """Opens the desktop's own `status` here until it's closed. Returns the error, if any."""
+    base, action = (PI_SSH, "status") if ON_PI else (MAC_SSH, "/run/current-system/sw/bin/desktop-control status")
+    start = time.monotonic()
+    try:
+        code = subprocess.run(["ssh", "-qt", "-o", "ServerAliveInterval=5", "-o", "ServerAliveCountMax=3", *base[1:], action]).returncode
+    except OSError as e:
+        return f"No se pudo abrir el monitor: {e}"
+    # An outdated desktop refuses the terminal at once, with the same code as a lost connection.
+    if code == 255 and time.monotonic() - start > 4:
+        # Cut off while drawing: nobody put the terminal back.
+        sys.stdout.write("\x1b[?2026l\x1b[?7h\x1b[?25h\x1b[?1049l")
+        sys.stdout.flush()
+        return "Se ha cortado la conexión con el sobremesa"
+    return "" if code == 0 else "No se pudo abrir el monitor: haz update en el sobremesa"
+
+
 def last_line(text: str) -> str:
     lines = [line.strip() for line in text.splitlines() if line.strip()]
     return lines[-1] if lines else ""
@@ -133,6 +150,13 @@ def cmd_status() -> int:
     if not is_on():
         print("○ Apagado (o sin conexión)")
         return 0
+    if sys.stdin.isatty() and sys.stdout.isatty():
+        error = monitor()
+        if not error:
+            return 0
+        print(error, file=sys.stderr)
+        if not is_on():
+            return 1
     info = read_info()
     mode = mode_text(info)
     print("● Encendido" + (f" · {mode}" if mode else ""))
@@ -243,7 +267,7 @@ def options(st: State) -> list[tuple[str, str, str]]:
     if not st.pending and st.on is False:
         acts = [("Encender", "on"), ("Encender como Pablo", "on pablo")]
     elif not st.pending and st.on:
-        acts = [("Apagar", "off")]
+        acts = [("Apagar", "off"), ("Ver el monitor", "status")]
         if not ON_PI:
             acts += [("Entrar por SSH", "ssh"), ("Ver el escritorio (Moonlight)", "moonlight")]
     return [(str(i + 1), label, action) for i, (label, action) in enumerate(acts)] + [("q", "Salir", "quit")]
@@ -290,10 +314,8 @@ def draw(lines: list[tuple[str, str]], cols: int, rows: int) -> str:
     return "".join(out)
 
 
-def menu() -> str:
+def menu(st: State) -> str:
     """Shows the menu until it's closed. Returns what to do next, once the terminal is restored."""
-    st = State()
-    threading.Thread(target=st.poll, daemon=True).start()
     confirm_at = 0.0
     fd = sys.stdin.fileno()
     saved = termios.tcgetattr(fd)
@@ -321,7 +343,7 @@ def menu() -> str:
             action = next((a for k, _, a in options(st) if k == key.lower()), "")
             if action != "off" and confirm_at:
                 confirm_at, st.message = 0.0, ""
-            if action in ("quit", "ssh"):
+            if action in ("quit", "ssh", "status"):
                 return action
             if action in ("on", "on pablo"):
                 st.start("on", "pablo" if action == "on pablo" else "miguel")
@@ -352,7 +374,11 @@ def main(argv: list[str]) -> int:
             return cmd_status()
         signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
         signal.signal(signal.SIGHUP, lambda *_: sys.exit(129))
-        if menu() == "ssh":
+        st = State()
+        threading.Thread(target=st.poll, daemon=True).start()
+        while (action := menu(st)) == "status":
+            st.say(monitor())
+        if action == "ssh":
             os.execvp("ssh", ["ssh", "desktop"])
         return 0
     if argv[0] == "on" and len(argv) <= 2 and (len(argv) == 1 or argv[1] in USERS):
