@@ -58,6 +58,8 @@ in {
 
       # Long listing where a symlink ends in its arrow, without the target; `ll`
       # shows the full path. eza has no option for it, so sed cuts it.
+      # NixOS's own `l` alias goes first: zsh would expand it in the definition.
+      unalias l 2>/dev/null
       l() {
         setopt localoptions pipefail
         local -a opts=(-lhH --icons --group-directories-first --git)
