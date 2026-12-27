@@ -30,11 +30,15 @@ fn print_hours(p: &Paths) {
         let line = save::achievement_progress(p).map(|a| achievements::fmt_summary(&achievements::summary(&a)));
         (save::larp_seconds(p), save::read_playtime(p), line)
     } else {
-        if !remote::refresh(p) {
-            eprintln!("gta6: sin conexión con Store, datos guardados");
+        let refreshed = remote::refresh(p);
+        if let Err(e) = refreshed {
+            eprintln!("gta6: {e}");
         }
         let r = remote::load(p);
         if !r.has_data() {
+            if refreshed.is_err() {
+                return;
+            }
             println!("El sobremesa aún no ha publicado nada en Store: lo hará la próxima vez que juegues allí con el gta6 nuevo");
             return;
         }
@@ -89,7 +93,7 @@ fn main() {
             1
         }
         Some("download") => {
-            remote::refresh(&p);
+            let _ = remote::refresh(&p);
             println!("{}", remote::download_latest(&p, &remote::load(&p)));
             0
         }

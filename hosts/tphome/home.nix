@@ -38,6 +38,7 @@ in {
 
   home.packages = with pkgs; [
     dnsmasq
+    (callPackage ../../packages/gta6 { })
     # `wol desktop [user]`: wakes the desktop in remote mode from anywhere via
     # `ssh tphome ~/.nix-profile/bin/wol desktop [miguel|pablo]`.
     (pkgs.writeShellScriptBin "wol" ''

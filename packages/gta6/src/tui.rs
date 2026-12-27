@@ -491,7 +491,7 @@ fn page(out: &mut impl Write, title: &str, body: &[String]) -> io::Result<()> {
     }
 }
 
-fn viewer_lines(r: &remote::Remote, online: bool, msg: Option<&str>) -> Vec<Line> {
+fn viewer_lines(r: &remote::Remote, error: Option<&str>, moonlight: bool, msg: Option<&str>) -> Vec<Line> {
     let mut lines = vec![text(Style::Title, "GTA VI"), text(Style::Blank, "")];
     if let Some(since) = r.playing_since() {
         let state = if util::now() - since < 12 * 3600 {
@@ -504,9 +504,12 @@ fn viewer_lines(r: &remote::Remote, online: bool, msg: Option<&str>) -> Vec<Line
     }
     lines.push(option("1", "Ver sesiones"));
     lines.push(option("2", "Descargar última partida"));
-    lines.push(option("3", "Jugar en remoto (Moonlight)"));
-    lines.push(option("4", "Actualizar"));
-    lines.push(option("5", "Logros"));
+    if moonlight {
+        lines.push(option("3", "Jugar en remoto (Moonlight)"));
+    }
+    let (update, awards) = if moonlight { ("4", "5") } else { ("3", "4") };
+    lines.push(option(update, "Actualizar"));
+    lines.push(option(awards, "Logros"));
     lines.push(option("q", "Salir"));
     lines.push(text(Style::Blank, ""));
     if r.has_data() {
@@ -521,15 +524,15 @@ fn viewer_lines(r: &remote::Remote, online: bool, msg: Option<&str>) -> Vec<Line
             Some(t) => lines.push(text(Style::Dim, format!("Último backup: {t}"))),
             None => lines.push(text(Style::Dim, "Sin backups en Store")),
         }
-    } else {
+    } else if error.is_none() {
         lines.push(text(Style::Dim, "El sobremesa aún no ha publicado nada en Store:"));
         lines.push(text(Style::Dim, "lo hará la próxima vez que juegues allí con el gta6 nuevo"));
     }
-    let fresh = match (online, r.updated()) {
-        (true, Some(t)) => format!("Datos de Store · el sobremesa los subió el {}", util::fmt_short(t)),
-        (false, Some(t)) => format!("Sin conexión · datos del {}", util::fmt_short(t)),
-        (true, None) => "Conectado a Store".to_string(),
-        (false, None) => "Sin conexión con Store".to_string(),
+    let fresh = match (error, r.updated()) {
+        (None, Some(t)) => format!("Datos de Store · el sobremesa los subió el {}", util::fmt_short(t)),
+        (Some(e), Some(t)) => format!("{e} · datos del {}", util::fmt_short(t)),
+        (None, None) => "Conectado a Store".to_string(),
+        (Some(e), None) => e.to_string(),
     };
     lines.push(text(Style::Dim, fresh));
     if let Some(m) = msg {
@@ -560,9 +563,9 @@ pub fn run_viewer(p: &Paths) -> i32 {
     }
 }
 
-/// What a background Store job sends back: whether Store answered, and a
+/// What a background Store job sends back: why Store didn't answer, and a
 /// message for the menu.
-type JobResult = (bool, Option<String>);
+type JobResult = (Option<&'static str>, Option<String>);
 
 /// Runs Store work on a thread so the menu keeps answering keys (q
 /// included) while the CLI talks to Store.
@@ -570,15 +573,10 @@ fn spawn_job(tx: &mpsc::Sender<JobResult>, download: bool) {
     let tx = tx.clone();
     std::thread::spawn(move || {
         let p = Paths::new();
-        let online = remote::refresh(&p);
-        let msg = if download {
-            Some(remote::download_latest(&p, &remote::load(&p)))
-        } else if online {
-            None
-        } else {
-            Some("Sin conexión con Store".to_string())
-        };
-        let _ = tx.send((online, msg));
+        let error = remote::refresh(&p).err();
+        // The menu already shows the error.
+        let msg = (download && error.is_none()).then(|| remote::download_latest(&p, &remote::load(&p)));
+        let _ = tx.send((error, msg));
     });
 }
 
@@ -586,7 +584,8 @@ fn viewer(p: &Paths) -> io::Result<()> {
     let _screen = Screen::enter()?;
     let mut out = io::stdout();
     let mut r = remote::load(p);
-    let mut online = true;
+    let mut error = None;
+    let moonlight = remote::has_moonlight();
     let (tx, rx) = mpsc::channel::<JobResult>();
     spawn_job(&tx, false);
     let mut busy: Option<&str> = Some("Actualizando desde Store…");
@@ -594,8 +593,8 @@ fn viewer(p: &Paths) -> io::Result<()> {
     let mut last_drawn: Vec<String> = vec![];
     let mut last_size = (0, 0);
     loop {
-        if let Ok((ok, m)) = rx.try_recv() {
-            online = ok;
+        if let Ok((e, m)) = rx.try_recv() {
+            error = e;
             r = remote::load(p);
             busy = None;
             msg = m.map(|m| (m, Instant::now()));
@@ -604,7 +603,7 @@ fn viewer(p: &Paths) -> io::Result<()> {
             msg = None;
         }
         let shown = busy.map(str::to_string).or_else(|| msg.as_ref().map(|(m, _)| m.clone()));
-        let lines = viewer_lines(&r, online, shown.as_deref());
+        let lines = viewer_lines(&r, error, moonlight, shown.as_deref());
         let key: Vec<String> = lines.iter().map(|(_, k, t)| format!("{k}{t}")).collect();
         let size = terminal::size()?;
         if key != last_drawn || size != last_size {
@@ -622,7 +621,14 @@ fn viewer(p: &Paths) -> io::Result<()> {
         if k.code == KeyCode::Char('c') && k.modifiers.contains(KeyModifiers::CONTROL) {
             return Ok(());
         }
-        match k.code {
+        // Without Moonlight the options after it move up one number.
+        let code = match k.code {
+            KeyCode::Char('3') if !moonlight => KeyCode::Char('4'),
+            KeyCode::Char('4') if !moonlight => KeyCode::Char('5'),
+            KeyCode::Char('5') if !moonlight => KeyCode::Null,
+            code => code,
+        };
+        match code {
             KeyCode::Char('q') | KeyCode::Esc => return Ok(()),
             KeyCode::Char('1') => {
                 let mut body: Vec<String> = r.entries.iter().map(save::fmt_entry).collect();

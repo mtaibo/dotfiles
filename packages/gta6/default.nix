@@ -1,4 +1,5 @@
-# `gta6`: terminal launcher for GTA VI on larp (menu, playtime, save backups).
+# `gta6`: terminal launcher for GTA VI on larp (menu, playtime, save backups);
+# without the game installed (Mac, Pi), a viewer of what the desktop publishes.
 { lib, stdenv, rustPlatform, makeWrapper, gnutar, gzip, libnotify }:
 
 rustPlatform.buildRustPackage {

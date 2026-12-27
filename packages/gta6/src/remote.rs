@@ -1,4 +1,4 @@
-//! Viewer mode, on a computer without the game (the Mac): reads what the
+//! Viewer mode, on a computer without the game (the Mac, the Pi): reads what the
 //! desktop publishes to Store (status + playtime.log), downloads backups,
 //! and opens Moonlight to play on the desktop.
 
@@ -16,6 +16,7 @@ use crate::util;
 
 pub const MOONLIGHT_APP: &str = "GTA VI";
 const DEFAULT_HOST: &str = "desktop";
+const NO_ACCESS: &str = "Falta conectar este equipo: tpcloud login y tpcloud brain install";
 
 pub struct Remote {
     status: HashMap<String, String>,
@@ -73,7 +74,9 @@ enum Fetch {
     Got(PathBuf),
     /// Store answered: the file isn't there.
     Missing,
-    /// No answer (offline, CLI not logged in, timeout).
+    /// The CLI on this computer isn't connected to the brain.
+    NoAccess,
+    /// No answer (offline, timeout).
     Failed,
 }
 
@@ -105,6 +108,8 @@ fn download(store_path: &str, dir: &Path) -> Fetch {
         }
     } else if output.contains("Not found") {
         Fetch::Missing
+    } else if output.contains("no brain access") {
+        Fetch::NoAccess
     } else {
         Fetch::Failed
     };
@@ -125,8 +130,8 @@ fn clean_downloads(dir: &Path) {
 }
 
 /// Refreshes the local copy of status, playtime.log and achievements.txt (a file Store doesn't
-/// have is left as it was). False only when Store couldn't be reached.
-pub fn refresh(p: &Paths) -> bool {
+/// have is left as it was). An error, ready to show, only when Store couldn't be reached.
+pub fn refresh(p: &Paths) -> Result<(), &'static str> {
     let _ = fs::create_dir_all(&p.remote);
     clean_downloads(&p.remote);
     // In parallel: each CLI call takes ~15 s however small the file.
@@ -137,7 +142,13 @@ pub fn refresh(p: &Paths) -> bool {
             .collect();
         jobs.into_iter().map(|j| j.join().unwrap_or(Fetch::Failed)).collect()
     });
-    results.iter().any(|r| !matches!(r, Fetch::Failed))
+    if results.iter().any(|r| matches!(r, Fetch::Got(_) | Fetch::Missing)) {
+        Ok(())
+    } else if results.iter().any(|r| matches!(r, Fetch::NoAccess)) {
+        Err(NO_ACCESS)
+    } else {
+        Err("Sin conexión con Store")
+    }
 }
 
 /// Downloads the latest backup the desktop uploaded into ~/gta6/save-backups.
@@ -168,8 +179,15 @@ pub fn download_latest(p: &Paths, r: &Remote) -> String {
             }
         }
         Fetch::Missing => format!("Store no tiene {name}"),
+        Fetch::NoAccess => NO_ACCESS.into(),
         Fetch::Failed => "No se pudo descargar: sin conexión con Store".into(),
     }
+}
+
+/// Whether this computer can stream at all (the Pi can't).
+pub fn has_moonlight() -> bool {
+    cfg!(target_os = "macos")
+        || env::var_os("PATH").is_some_and(|path| env::split_paths(&path).any(|d| d.join("moonlight").is_file()))
 }
 
 /// Opens Moonlight streaming Sunshine's "GTA VI" app from the desktop.
