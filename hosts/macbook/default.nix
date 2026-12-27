@@ -28,6 +28,7 @@ let
 in {
   imports = [
     ../../modules/darwin/batt.nix
+    ../../modules/darwin/lid-closed.nix
     ../../modules/darwin/nix-cleanup.nix
   ];
 
@@ -47,11 +48,6 @@ in {
     nerd-fonts.fira-code
     sfMonoLiga
   ];
-
-  # `crc` toggles lid sleep without a password prompt.
-  security.sudo.extraConfig = ''
-    migueltaibo ALL=(root) NOPASSWD: /usr/bin/pmset disablesleep 0, /usr/bin/pmset disablesleep 1
-  '';
 
   environment.systemPackages = with pkgs; [
     colima

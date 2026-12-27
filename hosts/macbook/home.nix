@@ -4,6 +4,7 @@
     ../../modules/home/dev.nix
     ../../modules/home/blender.nix
     ../../modules/home/desktop-cli.nix
+    ../../modules/home/mac-cli.nix
     ../../modules/home/browsers/firefox-darwin.nix
     ../../modules/home/darwin/swift-apps.nix
   ];

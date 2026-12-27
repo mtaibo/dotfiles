@@ -34,6 +34,7 @@ in {
   imports = [
     ../../modules/home/base.nix
     ../../modules/home/desktop-cli.nix
+    ../../modules/home/mac-cli.nix
   ];
 
   home.packages = with pkgs; [

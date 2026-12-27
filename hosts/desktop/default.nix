@@ -36,6 +36,7 @@
     imports = [
       ../../modules/home/blender.nix
       ../../modules/home/desktop/assetto-corsa.nix
+      ../../modules/home/mac-cli.nix
     ];
     home.file."shared".source = config.lib.file.mkOutOfStoreSymlink "/mnt/shared";
   };

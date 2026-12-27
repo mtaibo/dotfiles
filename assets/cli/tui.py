@@ -1,0 +1,97 @@
+"""Pieces shared by the menu commands (mac, crc): a centred full-screen menu and quiet subprocesses."""
+
+import os
+import select
+import shutil
+import subprocess
+import sys
+import termios
+import time
+import tty
+
+# (plain text, style): "title", "key" for options written as "[1] …", or an SGR code.
+Line = tuple[str, str]
+
+
+def run(cmd: list[str], timeout: float = 15, env: dict[str, str] | None = None) -> tuple[int, str, str]:
+    try:
+        res = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace", timeout=timeout, env=env)
+        return res.returncode, res.stdout, res.stderr
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return 1, "", str(e)
+
+
+def last_line(text: str) -> str:
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    return lines[-1] if lines else ""
+
+
+def fmt_duration(seconds: float) -> str:
+    minutes = int(seconds) // 60
+    days, hours, minutes = minutes // 1440, minutes % 1440 // 60, minutes % 60
+    if days:
+        return f"{days} d {hours} h"
+    return f"{hours} h {minutes} min" if hours else f"{minutes} min"
+
+
+def layout(lines: list[Line], cols: int, rows: int) -> str:
+    cut = [(text if len(text) <= cols else text[:max(0, cols - 1)] + "…", style) for text, style in lines][:rows]
+    left = (cols - max((len(text) for text, _ in cut), default=0)) // 2
+    top = (rows - len(cut)) // 2
+    out = ["\x1b[2J"]
+    for i, (text, style) in enumerate(cut):
+        x = (cols - len(text)) // 2 if style == "title" else left
+        out.append(f"\x1b[{top + i + 1};{x + 1}H")
+        if style == "title":
+            out.append(f"\x1b[1m{text}\x1b[0m")
+        elif style == "key":
+            out.append(f"\x1b[1;35m{text[:3]}\x1b[0m{text[3:]}")
+        elif text:
+            out.append(f"\x1b[{style}m{text}\x1b[0m")
+    return "".join(out)
+
+
+class Message:
+    """A line that goes away on its own."""
+
+    def __init__(self) -> None:
+        self.text, self.at = "", 0.0
+
+    def say(self, text: str) -> None:
+        self.text, self.at = text, time.monotonic()
+
+    def line(self) -> Line:
+        if self.text and time.monotonic() - self.at > 12:
+            self.text = ""
+        return self.text, "36"
+
+
+class Terminal:
+    """Full screen while inside `with`; always leaves the terminal as it was."""
+
+    def __enter__(self) -> "Terminal":
+        self.fd = sys.stdin.fileno()
+        self.saved = termios.tcgetattr(self.fd)
+        self.drawn: tuple | None = None
+        tty.setcbreak(self.fd)
+        sys.stdout.write("\x1b[?1049h\x1b[?25l")
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        sys.stdout.write("\x1b[?25h\x1b[?1049l")
+        sys.stdout.flush()
+        termios.tcsetattr(self.fd, termios.TCSADRAIN, self.saved)
+
+    def draw(self, lines: list[Line]) -> None:
+        size = shutil.get_terminal_size()
+        if (lines, size) != self.drawn:
+            sys.stdout.write(layout(lines, size.columns, size.lines))
+            sys.stdout.flush()
+            self.drawn = (lines, size)
+
+    def key(self, timeout: float = 0.25) -> str | None:
+        """The key pressed, "q" for anything that means leaving, None if there was none."""
+        if not select.select([self.fd], [], [], timeout)[0]:
+            return None
+        key = os.read(self.fd, 32).decode(errors="ignore").lower()
+        return "q" if key in ("", "\x1b", "\x03", "\x04") else key
