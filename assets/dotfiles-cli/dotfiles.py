@@ -3,6 +3,7 @@
 import json
 import os
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -60,7 +61,12 @@ def warn(text: str) -> str:
 
 
 def dim(text: str) -> str:
-    return paint("2", text)
+    # Grey rather than faint, which some terminals (Termius) draw as plain white.
+    return paint("90", text)
+
+
+def track(text: str) -> str:
+    return paint("2;90", text)
 
 
 def bold(text: str) -> str:
@@ -212,6 +218,16 @@ class Spinner:
         print(f"  {sym} {message}  {dim(f'({fmt_duration(elapsed)})')}")
         sys.stdout.flush()
         return elapsed
+
+
+def bar_layout() -> tuple[bool, int, int]:
+    """(wide, label width, bar width) so the line never wraps: a wrapped one can't be redrawn in place."""
+    cols = shutil.get_terminal_size().columns
+    if cols >= 92:
+        return True, 30, BAR_WIDTH
+    room = cols - 29  # margins, spinner, percentage and up to "~10 m 30 s left"
+    width = max(4, min(BAR_WIDTH, room - 27))
+    return False, max(1, min(30, room - width)), width
 
 
 class ProgressBar:
@@ -371,21 +387,22 @@ class ProgressBar:
         eta = rem if (show_eta and rem >= 0.8) else None
         return label, pct, elapsed, eta
 
-    def _render_bar(self, pct: float) -> str:
-        filled = max(0, min(BAR_WIDTH, int(round(pct * BAR_WIDTH))))
-        return accent("━" * filled) + dim("━" * (BAR_WIDTH - filled))
+    def _render_bar(self, pct: float, width: int) -> str:
+        filled = max(0, min(width, int(round(pct * width))))
+        return accent("━" * filled) + track("━" * (width - filled))
 
     def _run(self) -> None:
         i = 0
         while not self._stop.is_set():
             label, pct, elapsed, eta = self._compute()
             frame = accent(SPINNER_FRAMES[i % len(SPINNER_FRAMES)])
-            bar = self._render_bar(pct)
+            wide, label_width, bar_width = bar_layout()
+            bar = self._render_bar(pct, bar_width)
             pct_s = bold(f"{int(pct * 100):>2d}%")
             meta = fmt_duration(elapsed)
             if eta is not None:
-                meta = f"{meta} · {fmt_eta(eta)}"
-            sys.stdout.write(f"\r\x1b[2K  {frame} {label:<30} {bar}  {pct_s}  {dim(meta)}")
+                meta = f"{meta} · {fmt_eta(eta)}" if wide else fmt_eta(eta)
+            sys.stdout.write(f"\r\x1b[2K  {frame} {label[:label_width]:<{label_width}} {bar}  {pct_s}  {dim(meta)}")
             sys.stdout.flush()
             i += 1
             self._stop.wait(0.08)
@@ -412,10 +429,12 @@ class ProgressBar:
             self._thread.join(timeout=1.0)
             sys.stdout.write("\r\x1b[2K")
         sym = green("✓") if ok else warn("!")
-        filled = max(1, int(round(self._shown * BAR_WIDTH)))
-        bar = green("━" * BAR_WIDTH) if ok else warn("━" * filled) + dim("━" * (BAR_WIDTH - filled))
+        _, label_width, bar_width = bar_layout()
+        filled = max(1, int(round(self._shown * bar_width)))
+        bar = green("━" * bar_width) if ok else warn("━" * filled) + track("━" * (bar_width - filled))
         pct_s = green("100%") if ok else warn(f"{int(self._shown * 100):>2d}%")
-        print(f"  {sym} {message:<30} {bar}  {pct_s}  {dim(fmt_duration(elapsed))}")
+        middle = f" {bar}  {pct_s}" if len(message) <= label_width else ""
+        print(f"  {sym} {message:<{label_width}}{middle}  {dim(fmt_duration(elapsed))}")
         sys.stdout.flush()
         return elapsed
 
