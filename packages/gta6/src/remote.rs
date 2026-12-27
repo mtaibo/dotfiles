@@ -17,6 +17,7 @@ use crate::util;
 pub const MOONLIGHT_APP: &str = "GTA VI";
 const DEFAULT_HOST: &str = "desktop";
 const NO_ACCESS: &str = "Falta conectar este equipo: tpcloud login y tpcloud brain install";
+const NOT_ALLOWED: &str = "Este equipo no tiene permiso para leer Game/GTA6: dáselo en TPCloud, Brain → Requests";
 
 pub struct Remote {
     status: HashMap<String, String>,
@@ -76,6 +77,8 @@ enum Fetch {
     Missing,
     /// The CLI on this computer isn't connected to the brain.
     NoAccess,
+    /// It's connected, but its access doesn't cover the game's folder.
+    NotAllowed,
     /// No answer (offline, timeout).
     Failed,
 }
@@ -110,6 +113,8 @@ fn download(store_path: &str, dir: &Path) -> Fetch {
         Fetch::Missing
     } else if output.contains("no brain access") {
         Fetch::NoAccess
+    } else if output.contains("access doesn't let you") {
+        Fetch::NotAllowed
     } else {
         Fetch::Failed
     };
@@ -146,6 +151,8 @@ pub fn refresh(p: &Paths) -> Result<(), &'static str> {
         Ok(())
     } else if results.iter().any(|r| matches!(r, Fetch::NoAccess)) {
         Err(NO_ACCESS)
+    } else if results.iter().any(|r| matches!(r, Fetch::NotAllowed)) {
+        Err(NOT_ALLOWED)
     } else {
         Err("Sin conexión con Store")
     }
@@ -180,6 +187,7 @@ pub fn download_latest(p: &Paths, r: &Remote) -> String {
         }
         Fetch::Missing => format!("Store no tiene {name}"),
         Fetch::NoAccess => NO_ACCESS.into(),
+        Fetch::NotAllowed => NOT_ALLOWED.into(),
         Fetch::Failed => "No se pudo descargar: sin conexión con Store".into(),
     }
 }
