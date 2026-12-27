@@ -40,6 +40,19 @@ TOOLS = [
         where="el sobremesa, el Mac y la Raspberry",
     ),
     Tool(
+        "goto", "Equipos", "entra por SSH en otro equipo",
+        "Entra por SSH en cualquiera de tus equipos desde cualquiera de los otros: busca su dirección y usa la clave que haya en este. Si el sobremesa está apagado, te ofrece encenderlo. También revisa las claves y autoriza las que falten.",
+        [
+            ("goto", "abre el menú, con los equipos y si se puede entrar"),
+            ("goto desktop", "entra en el sobremesa"),
+            ("goto mac", "entra en el Mac"),
+            ("goto pi", "entra en la Raspberry"),
+            ("goto pi <comando>", "ejecuta solo ese comando allí"),
+            ("goto claves", "revisa la clave de este equipo y la autoriza en los demás"),
+        ],
+        ["Una clave nueva funciona cuando los demás equipos hacen update."],
+    ),
+    Tool(
         "mac", "Equipos", "deja el Mac trabajando con la tapa cerrada",
         "Mantiene el MacBook despierto con la tapa cerrada, para dejar a Claude u otra cosa trabajando y entrar por SSH. Vigila la temperatura y la batería, y lo deja dormir si algo va mal.",
         [

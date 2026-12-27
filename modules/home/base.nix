@@ -7,6 +7,7 @@
     ../../tools/crc
     ../../tools/pull
     ../../tools/help
+    ../../tools/goto
     ./shell.nix
     ./starship.nix
     ./fastfetch.nix

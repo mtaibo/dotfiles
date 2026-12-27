@@ -60,10 +60,10 @@ def ssh_options(key: str = "~/.ssh/tphome") -> list[str]:
     return ["-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "-o", "IdentitiesOnly=yes", "-o", "StrictHostKeyChecking=accept-new", "-i", os.path.expanduser(key)]
 
 
-def ssh_open(host: str, command: str) -> tuple[int, bool]:
+def ssh_open(host: str, command: str, options: list[str] | None = None) -> tuple[int, bool]:
     """Runs something full screen on another computer. Returns its exit code and whether the connection was cut."""
     start = time.monotonic()
-    cmd = ["ssh", "-qt", "-o", "ServerAliveInterval=5", "-o", "ServerAliveCountMax=3", *ssh_options(), host, *([command] if command else [])]
+    cmd = ["ssh", "-qt", "-o", "ServerAliveInterval=5", "-o", "ServerAliveCountMax=3", *(ssh_options() if options is None else options), host, *([command] if command else [])]
     code = subprocess.run(cmd).returncode
     # A computer that refuses the terminal does it at once, with the same code as a lost connection.
     cut = code == 255 and time.monotonic() - start > 4

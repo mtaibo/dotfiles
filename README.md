@@ -55,7 +55,7 @@ One `flake.nix` builds four distinct machines from shared modules, theming the e
 
 ## Architecture
 
-Each host imports shared user tooling from `modules/home/` (Zsh, Starship, unified Kitty and Firefox, LazyVim, Rust, Java, OCaml, Claude and Antigravity), while Linux workstations layer `modules/nixos/` and `modules/home/desktop/` on top and keep hardware-specific modules inside `hosts/<name>/`. The custom commands (`update`, `desktop`, `mac`, `crc`, `status`, `pull`, `gta6`…) live in `tools/`, one folder each; `help` lists and explains them. Plain configs and Lua files in `assets/` are symlinked directly into `~/.config`.
+Each host imports shared user tooling from `modules/home/` (Zsh, Starship, unified Kitty and Firefox, LazyVim, Rust, Java, OCaml, Claude and Antigravity), while Linux workstations layer `modules/nixos/` and `modules/home/desktop/` on top and keep hardware-specific modules inside `hosts/<name>/`. The custom commands (`update`, `goto`, `desktop`, `mac`, `crc`, `status`, `pull`, `gta6`…) live in `tools/`, one folder each; `help` lists and explains them. Plain configs and Lua files in `assets/` are symlinked directly into `~/.config`.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./assets/architecture-dark.svg" />
