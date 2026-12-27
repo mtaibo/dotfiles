@@ -100,11 +100,12 @@ let
       # The live monitor (modules/home/status.nix); it needs a terminal.
       status | */bin/desktop-control\ status)
         PATH=/run/current-system/sw/bin exec /etc/profiles/per-user/migueltaibo/bin/status ;;
-      # Claude's sessions, only to list them in the Pi's `crc`.
-      sessions)
-        PATH=/run/current-system/sw/bin exec /etc/profiles/per-user/migueltaibo/bin/crc-remote list ;;
+      # Claude's sessions for the Pi's `crc`: listed, picked up or closed, never opened.
+      sessions | "sessions catch" | "sessions close "*)
+        read -r _ action ref <<< "$SSH_ORIGINAL_COMMAND"
+        PATH=/run/current-system/sw/bin exec /etc/profiles/per-user/migueltaibo/bin/crc-remote "''${action:-list}" ''${ref:+"$ref"} ;;
       info | "desktop-control info" | */bin/desktop-control\ info) ;;
-      *) echo "usage: desktop-control info|status|sessions|off" >&2; exit 2 ;;
+      *) echo "usage: desktop-control info|status|sessions [catch|close <session>]|off" >&2; exit 2 ;;
     esac
     echo "mode=$(cat ${machine}/mode 2>/dev/null || { [ -e ${run}/user ] && echo "remote $(cat ${run}/user)"; } || echo local)"
     echo "uptime=$(cut -d. -f1 /proc/uptime)"
@@ -183,8 +184,8 @@ in {
   };
   networking.firewall.interfaces.tailscale0.allowedTCPPorts = [ 22 ];
   users.users.migueltaibo.openssh.authorizedKeys.keyFiles = [ ../../assets/ssh/authorized_keys ];
-  # The Pi may only ask for the state and Claude's sessions, watch the monitor (hence
-  # the pty) and shut it down, never open a shell.
+  # The Pi may only ask for the state, list and close Claude's sessions, watch the
+  # monitor (hence the pty) and shut it down, never open a shell.
   users.users.migueltaibo.openssh.authorizedKeys.keys = [
     ''from="${piAddress}",restrict,pty,command="${control}/bin/desktop-control" ${piKey} tphome''
   ];

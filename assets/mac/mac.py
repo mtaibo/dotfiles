@@ -351,9 +351,9 @@ def cmd_control() -> int:
         words = []
     if words[:1] == ["on"] and len(words) <= 2 or words in (["info"], ["off"], ["status"]):
         return main(words)
-    if words == ["sessions"]:
-        return subprocess.run(["crc-remote", "list"], stdin=subprocess.DEVNULL).returncode
-    print("usage: info | on [2h | 90m] | off | status | sessions", file=sys.stderr)
+    if words in (["sessions"], ["sessions", "catch"]) or words[:2] == ["sessions", "close"] and len(words) == 3:
+        return subprocess.run(["crc-remote", *(words[1:] or ["list"])], stdin=subprocess.DEVNULL).returncode
+    print("usage: info | on [2h | 90m] | off | status | sessions [catch | close <session>]", file=sys.stderr)
     return 2
 
 

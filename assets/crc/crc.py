@@ -49,7 +49,7 @@ class Device:
         return f"migueltaibo@{self.address}"
 
 
-# Over Tailscale. The Pi's key can only list what the others have, not open or move it.
+# Over Tailscale. The Pi's key can list, pick up and close what the others have, not open it.
 OTHERS = [d for d in (
     Device("desktop", "100.72.243.69", f"{_USER_BIN}/crc-remote"),
     Device("macbook", "100.102.130.49", f"{_USER_BIN}/crc-remote"),
@@ -173,9 +173,21 @@ def clean(text: object) -> str:
     return "".join(c for c in str(text) if c.isprintable())
 
 
+def call(device: Device, *args: str, timeout: float = 40) -> tuple[int, str, str]:
+    """`crc-remote` on another computer. The Pi's forced command there takes "sessions" plus the same words."""
+    words = " ".join(["sessions", *(args if args != ("list",) else ())] if ON_PI else [device.program, *args])
+    code, out, err = run(["ssh", *ssh_options(), device.host, words], timeout)
+    return code, out, "haz update ahí" if code in (2, 127) else "sin conexión" if code == 255 else err
+
+
+def can_open(s: "Session") -> bool:
+    # Opening a session is as good as a shell, and the Pi doesn't get one.
+    return s.device == HERE or not ON_PI
+
+
 def ask(device: Device) -> tuple[list[Session], str]:
     """The sessions of another computer, and what's wrong with it, if anything."""
-    code, out, _ = run(["ssh", *ssh_options(), device.host, "sessions" if ON_PI else f"{device.program} list"], 40)
+    code, out, _ = call(device, "list")
     if code == 255:
         return [], "sin conexión"
     try:
@@ -192,7 +204,7 @@ def ask(device: Device) -> tuple[list[Session], str]:
     return found, ""
 
 
-REF = re.compile(r"[\w-]+")
+REF = re.compile(r"\w[\w-]*")
 
 
 def remote(args: list[str]) -> int:
@@ -227,8 +239,8 @@ def catch_everywhere(found: list[Session]) -> str:
     if any(s.where == "background" for s in mine):
         said.append(catch_all(mine))
     for device in OTHERS:
-        if any(s.device == device.key and s.where == "background" for s in found) and not ON_PI:
-            code, out, err = run(["ssh", *ssh_options(), device.host, f"{device.program} catch"], 180)
+        if any(s.device == device.key and s.where == "background" for s in found):
+            code, out, err = call(device, "catch", timeout=180)
             said.append(f"{device.name}: {clean(last_line(out) or last_line(err) or 'no responde')}")
     return " · ".join(said) or "No hay sesiones en segundo plano: escribe /bg en la que quieras dejar"
 
@@ -426,7 +438,9 @@ def close(s: Session) -> str:
     """Closes one session, wherever it is; its conversation is kept. Returns what to tell."""
     if s.device != HERE:
         device = next(d for d in OTHERS if d.key == s.device)
-        code, out, err = run(["ssh", *ssh_options(), device.host, f"{device.program} close {s.ref}"], 60)
+        code, out, err = call(device, "close", s.ref, timeout=60)
+        # What it says goes to stdout; stderr may only carry SSH's own warnings.
+        err = "" if out else err
     elif s.where == "tmux":
         gone = {x.sid for x in sessions() or [] if x.ref == s.ref}
         code, out, err = tmux("kill-session", "-t", f"={s.ref}")
@@ -550,8 +564,8 @@ def view(st: "State", cols: int) -> tuple[list[tuple[str, str]], list[Session], 
     """The menu's lines, the sessions that can be chosen (the first nine by number too) and the ones to pick up."""
     w = max(30, min(cols - 2, 76))
     found = st.found
-    reachable = [s for s in found if s.where != "terminal" and (s.device == HERE or not ON_PI)]
-    pending = [s for s in waiting(found) if s.device == HERE or not ON_PI]
+    reachable = [s for s in found if s.where != "terminal"]
+    pending = waiting(found)
     numbers = {id(s): str(i + 1) for i, s in enumerate(reachable[:9])}
     numbers |= {id(s): "" for s in reachable[9:]}
     chosen = next((s for s in reachable if same(st.chosen, s)), reachable[0] if reachable else None)
@@ -580,14 +594,14 @@ def view(st: "State", cols: int) -> tuple[list[tuple[str, str]], list[Session], 
     lines += [f"  {paint('90', '○')} {fit(name, size)}  {paint(colour, text)}" for name, text, colour in quiet]
     if any(s.where == "terminal" for s in found):
         lines += ["", "  " + paint("90", fit("Escribe /bg dentro de las que están en una terminal", w - 4).rstrip())]
-    elif ON_PI and any(s.device != HERE for s in found):
-        lines += ["", "  " + paint("90", fit("Ábrelas desde su equipo: aquí solo se ven", w - 4).rstrip())]
+    elif not all(map(can_open, found)):
+        lines += ["", "  " + paint("90", fit("Las de otros equipos se cierran desde aquí, pero no se abren", w - 4).rstrip())]
     lines.append("")
 
     if st.busy:
         lines.append("  " + paint("33", st.busy))
     else:
-        keys = [("↑↓", "elegir"), ("enter", "abrir"), ("x", "cerrar")] if chosen else []
+        keys = [("↑↓", "elegir"), *([("enter", "abrir")] if can_open(chosen) else []), ("x", "cerrar")] if chosen else []
         if pending:
             keys.append(("r", f"recoger {len(pending)}"))
         keys.append(("n", f"nueva en {os.path.basename(short(os.getcwd())) or '/'}"))
@@ -633,8 +647,8 @@ def menu(st: State) -> Session | None:
                 continue
             chosen = st.chosen
             if key.isdigit() and 1 <= int(key) <= min(9, len(reachable)):
-                st.chosen = reachable[int(key) - 1]
-                return st.chosen
+                st.chosen = chosen = reachable[int(key) - 1]
+                key = "\n"
             # Held down, several arrows arrive together.
             move = sum(key.count(k) for k in ("\x1b[b", "\x1bob", "j")) - sum(key.count(k) for k in ("\x1b[a", "\x1boa", "k"))
             if move and chosen:
@@ -642,7 +656,9 @@ def menu(st: State) -> Session | None:
                 st.chosen = reachable[max(0, min(len(reachable) - 1, at + move))]
                 continue
             if key in ("\r", "\n") and chosen:
-                return chosen
+                if can_open(chosen):
+                    return chosen
+                st.message.say("Desde aquí no se abre: síguela en la app de Claude")
             if key not in ("x", "c"):
                 asked = ""
             sure = asked == f"{key} {chosen and chosen.ref}" and time.monotonic() - asked_at < 5
