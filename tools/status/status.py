@@ -509,7 +509,7 @@ class Screen:
             parts.append(", ".join(use.programs))
         return parts or [dim(t("sesión abierta", "session open"))]
 
-    def activity(self, w: int) -> list[str]:
+    def activity(self, w: int, h: int = 0) -> list[str]:
         """Who is using the computer; nothing on those without a screen."""
         uses = self.m.activity.value if self.m.activity else []
         if not uses:
@@ -522,9 +522,9 @@ class Screen:
             # On a phone, one thing per row.
             rows = [line] if name + width(line) <= w - 4 else parts
             body += [(bold(fit(use.name, name)) if i == 0 else " " * name) + row for i, row in enumerate(rows)]
-        return card(t("Actividad", "Activity"), "", body, w)
+        return card(t("Actividad", "Activity"), "", body, w, h)
 
-    def battery(self, w: int) -> list[str]:
+    def battery(self, w: int, h: int = 0) -> list[str]:
         """One bar per battery, red when it's running out; nothing without any."""
         if not self.m.batteries:
             return []
@@ -538,7 +538,7 @@ class Screen:
             size = max(0, inner - name - width(value))
             filled = max(0, min(size, round(pct / 100 * size)))
             body.append(f"{dim(fit(label, name))}{paint('31' if low else '32', '━' * filled)}{faint('━' * (size - filled))}{value}")
-        return card(t("Batería", "Battery"), "", body, w)
+        return card(t("Batería", "Battery"), "", body, w, h)
 
     def cpu(self, w: int, rows: int) -> list[str]:
         m, inner = self.m, w - 4
@@ -653,6 +653,11 @@ class Screen:
                 return out + self.processes(w, count)
             lw = (w - 1) // 2
             rw = w - 1 - lw
+            h = max(len(self.activity(lw)), len(self.battery(rw)))
+            if self.activity(lw) and self.battery(rw):
+                top = [f"{a} {b}" for a, b in zip(self.activity(lw, h), self.battery(rw, h))]
+            else:
+                top = self.activity(w) + self.battery(w)
             if has_gpu:
                 out = [f"{a} {b}" for a, b in zip(self.cpu(lw, rows), self.gpu(rw, rows))]
             else:
@@ -661,7 +666,7 @@ class Screen:
             net = self.network(rw)
             right = self.memory(rw, max(0, len(left) - len(self.memory(rw, 0)) - len(net))) + net
             left += [" " * lw] * (len(right) - len(left))
-            return self.activity(w) + self.battery(w) + out + [f"{a} {b}" for a, b in zip(left, right)] + self.processes(w, count)
+            return top + out + [f"{a} {b}" for a, b in zip(left, right)] + self.processes(w, count)
 
         rows, count = 3, 5
         spare = space - len(build(rows, count))
