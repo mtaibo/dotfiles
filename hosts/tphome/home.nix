@@ -57,6 +57,25 @@ in {
       mv "$state/wake.tmp" "$state/wake"
       ${pkgs.wakeonlan}/bin/wakeonlan -i 192.168.1.255 "$mac"
     '')
+    # `desktop on [miguel|pablo]` / `status`: wakes the desktop and waits for its SSH.
+    (pkgs.writeShellScriptBin "desktop" ''
+      set -u
+      up() { ${pkgs.coreutils}/bin/timeout 2 ${pkgs.bash}/bin/bash -c ': < /dev/tcp/100.72.243.69/22' 2>/dev/null; }
+      case "''${1:-status}" in
+        on)
+          if up; then echo "El sobremesa ya está encendido."; exit 0; fi
+          "$HOME/.nix-profile/bin/wol" desktop "''${2:-miguel}" >/dev/null || exit 1
+          printf "Encendiendo el sobremesa"
+          for _ in $(seq 60); do
+            if up; then printf "\nListo: ya puedes entrar por SSH.\n"; exit 0; fi
+            printf "."; sleep 3
+          done
+          printf "\nNo responde tras 3 min.\n"; exit 1 ;;
+        status)
+          if up; then echo "Encendido."; else echo "Apagado (o sin conexión)."; fi ;;
+        *) echo "uso: desktop on [miguel|pablo] | status" >&2; exit 2 ;;
+      esac
+    '')
   ];
 
   # Serves the last `wol` record read-only on the LAN for the desktop before SDDM.
