@@ -13,7 +13,6 @@ in {
     syntaxHighlighting.enable = true;
 
     shellAliases = {
-      l = "eza -lhH --icons --group-directories-first --git";
       ls = "eza --icons --group-directories-first";
       ll = "eza -lghHa --icons --group-directories-first";
       la = "eza -a --icons --group-directories-first";
@@ -56,6 +55,19 @@ in {
         export MANPATH="$(xcrun --show-sdk-path)/usr/share/man:''${MANPATH:-}"
       fi
       ''}
+
+      # Long listing where a symlink ends in its arrow, without the target; `ll`
+      # shows the full path. eza has no option for it, so sed cuts it.
+      l() {
+        setopt localoptions pipefail
+        local -a opts=(-lhH --icons --group-directories-first --git)
+        if [[ ! -t 1 ]]; then
+          command eza $opts "$@"
+          return
+        fi
+        command eza $opts --icons=always --color=always "$@" |
+          command sed -E $'s/ (\e\\[[0-9;]*m->\e\\[0m) .*$/ \\1/'
+      }
 
       # Picks the layout by terminal size: everything beside the logo, or the
       # compact one with the logo on top (narrow) or on the left (short).
