@@ -141,7 +141,7 @@ in {
       ''}
 
       # Picks the layout by terminal size: everything beside the logo, or the
-      # compact one with a small logo on top (narrow) or on the left (short).
+      # compact one with the logo on top (narrow) or on the left (short).
       fastfetch() {
         local name=config
         local -a opts
@@ -154,30 +154,7 @@ in {
         if [ "$(cat "''${XDG_RUNTIME_DIR:-/nonexistent}/system-language" 2>/dev/null)" = en ]; then
           name=$name-en
         fi
-        opts=(--config ~/.config/fastfetch/$name.jsonc --pipe false $opts)
-        if [ "$TERM" = xterm-kitty ] && [ -z "$TMUX" ] && [ -z "$SSH_CONNECTION" ]; then
-          command fastfetch $opts "$@"
-        ${lib.optionalString isLinux ''
-        # fastfetch can't put an image sent over SSH on top of the text.
-        elif [ "$TERM" = xterm-kitty ] && [ -z "$TMUX" ] && (( COLUMNS >= 86 )); then
-          command fastfetch $opts --logo-type kitty "$@"
-        ''}else
-          # The image's width would be added to the text logo's own.
-          opts+=(--logo-width 0)
-          (( COLUMNS < 86 )) && opts+=(--logo-padding-right 2)
-          ${if isDarwin then ''
-          opts+=(--logo-type builtin --logo macos_small)
-          '' else ''
-          if [ -e /etc/NIXOS ]; then
-            # The built-in one uses symbols that phone fonts lack. NixOS's own blues,
-            # because the phone's theme has a green cyan.
-            opts+=(--logo-type file --logo ${../../assets/fastfetch/nixos.txt} --logo-color-1 '#5277c3' --logo-color-2 '#7ebae4')
-          else
-            opts+=(--logo-type builtin --logo raspbian_small)
-          fi
-          ''}
-          command fastfetch $opts "$@"
-        fi
+        command fastfetch --config ~/.config/fastfetch/$name.jsonc --pipe false $opts "$@"
       }
       fastfetch
 

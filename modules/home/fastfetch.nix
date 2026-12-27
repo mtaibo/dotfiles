@@ -2,10 +2,9 @@
 let
   inherit (pkgs.stdenv.hostPlatform) isDarwin isLinux;
   isNixOS = isLinux && (args ? osConfig);
-  isPi = isLinux && !(args ? osConfig);
 
   # Accent icon and grey label; labels are padded here because key.width
-  # positions by absolute column and misaligns next to an image logo. The greys
+  # positions by absolute column and misaligns next to the logo. The greys
   # are raw codes: fastfetch turns `bright_black` into bold + black.
   key = icon: label:
     "{#34}${icon}{#}  {#90}${label}${lib.strings.replicate (11 - builtins.stringLength label) " "}{#}";
@@ -20,22 +19,12 @@ let
   osIcon = if isDarwin then "" else if isNixOS then "" else "";
   kernelIcon = if isDarwin then "" else "";
 
-  # 8 bits per channel: fastfetch sends 16-bit PNGs broken over SSH and kitty drops them.
-  nixosLogo = pkgs.runCommand "nixos-logo.png" { nativeBuildInputs = [ pkgs.imagemagick ]; } ''
-    magick ${pkgs.nixos-icons}/share/icons/hicolor/512x512/apps/nix-snowflake-white.png -depth 8 PNG32:$out
-  '';
-
-  appleLogo = pkgs.runCommand "apple-logo.png" { nativeBuildInputs = [ pkgs.imagemagick ]; } ''
-    magick -background none -fill white -pointsize 1000 \
-      -font ${pkgs.nerd-fonts.symbols-only}/share/fonts/truetype/NerdFonts/Symbols/SymbolsNerdFont-Regular.ttf \
-      label:$'\uf179' -trim +repage -resize x568 -gravity center -extent 792x748 -depth 8 PNG32:$out
-  '';
-
-  rpiLogo = pkgs.runCommand "raspberry-pi-logo.png" { nativeBuildInputs = [ pkgs.imagemagick ]; } ''
-    magick -background none -fill white -pointsize 480 \
-      -font ${pkgs.nerd-fonts.symbols-only}/share/fonts/truetype/NerdFonts/Symbols/SymbolsNerdFont-Regular.ttf \
-      label:$'' -trim -gravity center -extent 512x512 -depth 8 PNG32:$out
-  '';
+  # Drawn only with half and quadrant blocks, which phone fonts have too. Fixed
+  # brand colours, because a terminal theme's own can turn them into anything.
+  logo =
+    if isDarwin then { source = ../../assets/fastfetch/apple.txt; color."1" = "#e5e5ea"; }
+    else if isNixOS then { source = ../../assets/fastfetch/nixos.txt; color = { "1" = "#5277c3"; "2" = "#7ebae4"; }; }
+    else { source = ../../assets/fastfetch/raspberry.txt; color = { "1" = "#6cc04a"; "2" = "#d6335c"; }; };
 
   ethernet = if isDarwin then ''
     i=$(route -n get default 2>/dev/null | awk '/interface:/ { print $2 }')
@@ -106,13 +95,11 @@ let
   ];
 
   settings = config.programs.fastfetch.settings;
-  # Logo on top, centred over the text; the shell moves it to the left when the
+  # Logo on top; the shell moves it to the left when the
   # terminal is wide but short.
   compact = lang: settings // {
     logo = settings.logo // {
       position = "top";
-      width = 16;
-      height = 8;
       padding = { top = 1; left = 0; right = 1; };
     };
     modules = compactModules lang;
@@ -123,14 +110,10 @@ in {
     enable = true;
     settings = {
       logo = {
-        type = "kitty-direct";
-        source =
-          if isDarwin then appleLogo
-          else if isPi then rpiLogo
-          else nixosLogo;
-        width = 26;
-        height = 13;
-        padding = { top = 3; left = 2; right = 5; };
+        type = "file";
+        source = "${logo.source}";
+        inherit (logo) color;
+        padding = { top = 4; left = 2; right = 5; };
       };
       display = {
         separator = "";
