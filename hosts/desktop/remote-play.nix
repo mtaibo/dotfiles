@@ -62,9 +62,14 @@ let
   '';
 
   idle = pkgs.writeShellScript "remote-play-idle" ''
-    PATH=${lib.makeBinPath [ pkgs.coreutils pkgs.gawk config.systemd.package ]}
+    PATH=${lib.makeBinPath [ pkgs.coreutils pkgs.gawk pkgs.iproute2 pkgs.procps config.systemd.package ]}
     [ -e ${run}/user ] || exit 0
     now=$(date +%s)
+    # An open SSH connection or a running Claude (e.g. detached in tmux) counts as use.
+    if [ -n "$(ss -Htn state established 'sport = :22')" ] || pgrep -x '\.claude-wrapped|claude' >/dev/null; then
+      echo "$now" > ${run}/active
+      exit 0
+    fi
     since=$(( now - $(cut -d. -f1 /proc/uptime) ))
     last=$(journalctl -b -q _SYSTEMD_USER_UNIT=sunshine.service -o short-unix \
       -g 'CLIENT (CONNECTED|DISCONNECTED)' | tail -n 1)
@@ -72,6 +77,8 @@ let
       *"CLIENT CONNECTED"*) exit 0 ;;
       *"CLIENT DISCONNECTED"*) since=$(echo "$last" | awk '{ print int($1) }') ;;
     esac
+    active=$(cat ${run}/active 2>/dev/null || echo 0)
+    [ "$active" -gt "$since" ] && since=$active
     if [ $((now - since)) -ge 1800 ]; then
       echo "remote mode idle for 30 min: shutting down"
       systemctl poweroff
@@ -130,6 +137,9 @@ in {
       PasswordAuthentication = false;
       KbdInteractiveAuthentication = false;
       PermitRootLogin = "no";
+      # Drop dead mobile connections after 10 min so they don't block the idle shutdown.
+      ClientAliveInterval = 60;
+      ClientAliveCountMax = 10;
     };
   };
   networking.firewall.interfaces.tailscale0.allowedTCPPorts = [ 22 ];
@@ -182,7 +192,7 @@ in {
   };
 
   systemd.services.remote-play-idle = {
-    description = "Shut down a remote boot nobody is streaming from";
+    description = "Shut down a remote boot nobody is using";
     serviceConfig = {
       Type = "oneshot";
       ExecStart = idle;
