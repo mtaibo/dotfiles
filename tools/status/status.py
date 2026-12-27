@@ -15,10 +15,13 @@ import time
 import tty
 import unicodedata
 from collections import deque
+from dataclasses import asdict
 from datetime import datetime
 from pathlib import Path
 
 import psutil
+
+from activity import Use, read_activity
 
 IS_MAC = sys.platform == "darwin"
 IS_TTY = sys.stdout.isatty()
@@ -361,10 +364,11 @@ class Monitor:
         self.local_disks = Poller(lambda: read_disks(False), 15, [])
         self.net_disks = Poller(lambda: read_disks(True), 30, [])
         self.net = Poller(read_network, 10, {})
+        self.activity = Poller(read_activity, 5, []) if not IS_MAC else None
         psutil.cpu_percent(percpu=True)
 
     def wait_ready(self) -> None:
-        for p in (self.gpu, self.procs, self.local_disks, self.net):
+        for p in (self.gpu, self.procs, self.local_disks, self.net, self.activity):
             if p:
                 p.ready.wait(1)
 
@@ -470,6 +474,37 @@ class Screen:
         info = [m.os, up] if w < 100 else [m.os, platform.release(), up]
         left = f"{accent('●')} {bold(m.host)}  {dim(' · '.join(info))}"
         return [" " + spread(left, clock, w - 2) + " ", ""]
+
+    @staticmethod
+    def use_parts(use: Use) -> list[str]:
+        """What someone is doing: playing, locked, the programs open."""
+        parts = []
+        if use.game:
+            parts.append(paint("32", t("jugando a ", "playing ") + use.game) + dim(f" {t('desde hace', 'for')} {duration(use.seconds)}"))
+        if use.session and not use.active:
+            parts.append(dim(t("sesión en segundo plano", "session in the background")))
+        elif use.locked:
+            parts.append(dim(t("sesión bloqueada", "session locked")))
+        elif not use.session:
+            parts.append(dim(t("sin sesión en la pantalla", "no session on the screen")))
+        if use.programs:
+            parts.append(", ".join(use.programs))
+        return parts or [dim(t("sesión abierta", "session open"))]
+
+    def activity(self, w: int) -> list[str]:
+        """Who is using the computer; nothing on those without a screen."""
+        uses = self.m.activity.value if self.m.activity else []
+        if not uses:
+            return []
+        name = max(width(use.name) for use in uses) + 3
+        body = []
+        for use in uses:
+            parts = self.use_parts(use)
+            line = dim(" · ").join(parts)
+            # On a phone, one thing per row.
+            rows = [line] if name + width(line) <= w - 4 else parts
+            body += [(bold(fit(use.name, name)) if i == 0 else " " * name) + row for i, row in enumerate(rows)]
+        return card(t("Actividad", "Activity"), "", body, w)
 
     def cpu(self, w: int, rows: int) -> list[str]:
         m, inner = self.m, w - 4
@@ -579,7 +614,7 @@ class Screen:
 
         def build(rows: int, count: int) -> list[str]:
             if w < TWO_COLUMNS:
-                out = self.cpu(w, rows) + (self.gpu(w, rows) if has_gpu else [])
+                out = self.activity(w) + self.cpu(w, rows) + (self.gpu(w, rows) if has_gpu else [])
                 out += self.temps(w) + self.memory(w, 0) + self.network(w) + self.disks(w)
                 return out + self.processes(w, count)
             lw = (w - 1) // 2
@@ -592,7 +627,7 @@ class Screen:
             net = self.network(rw)
             right = self.memory(rw, max(0, len(left) - len(self.memory(rw, 0)) - len(net))) + net
             left += [" " * lw] * (len(right) - len(left))
-            return out + [f"{a} {b}" for a, b in zip(left, right)] + self.processes(w, count)
+            return self.activity(w) + out + [f"{a} {b}" for a, b in zip(left, right)] + self.processes(w, count)
 
         rows, count = 3, 5
         spare = space - len(build(rows, count))
@@ -688,6 +723,10 @@ def main(argv: list[str]) -> int:
     if any(a in ("-h", "--help") for a in argv):
         print(t("Uso: status [--once]\n\nMonitor del sistema en tiempo real. Se cierra con q o Ctrl+C.\n  --once   imprime una sola vez y sale",
                 "Usage: status [--once]\n\nLive system monitor. Close it with q or Ctrl+C.\n  --once   print it a single time and exit"))
+        return 0
+    if argv == ["--activity"]:
+        # For `desktop-control info`.
+        print(json.dumps([asdict(use) for use in read_activity()], ensure_ascii=False))
         return 0
     if [a for a in argv if a != "--once"]:
         print(t("status: opción desconocida (prueba --help)", "status: unknown option (try --help)"), file=sys.stderr)

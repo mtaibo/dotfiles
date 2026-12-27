@@ -76,7 +76,7 @@ TOOLS = [
     ),
     Tool(
         "status", "Equipos", "monitor en vivo de este equipo",
-        "Temperaturas, carga, memoria, discos, red y procesos a pantalla completa, al momento. Se cierra con q.",
+        "Quién lo está usando y qué hace, temperaturas, carga, memoria, discos, red y procesos a pantalla completa, al momento. Se cierra con q.",
         [
             ("status", "abre el monitor"),
             ("status --once", "lo imprime una vez y sale"),
