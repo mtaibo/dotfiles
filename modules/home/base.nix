@@ -4,6 +4,7 @@
   imports = [
     ./dotfiles-cli.nix
     ./status.nix
+    ./crc.nix
     ./shell.nix
     ./starship.nix
     ./fastfetch.nix
