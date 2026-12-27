@@ -6,6 +6,7 @@ import re
 import signal
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from pathlib import Path
@@ -484,15 +485,149 @@ def build_command() -> tuple[list[str], bool]:
     return ["home-manager", "switch", "--flake", flake_ref], False
 
 
+class SyncError(Exception):
+    """The repo can't be brought up to date; it has been left as it was."""
+
+    def __init__(self, message: str, files: list[str] | None = None, conflict: bool = False):
+        super().__init__(message)
+        self.files = files or []
+        self.conflict = conflict
+
+
+def git(*args: str, cwd: Path = REPO_PATH, env: dict[str, str] | None = None, timeout: float | None = None) -> subprocess.CompletedProcess:
+    base = {**os.environ, "LC_ALL": "C", "GIT_TERMINAL_PROMPT": "0", "GIT_EDITOR": "true"}
+    return subprocess.run(
+        ["git", "-C", str(cwd), *args],
+        capture_output=True,
+        text=True,
+        stdin=subprocess.DEVNULL,
+        env={**base, **(env or {})},
+        timeout=timeout,
+    )
+
+
+def git_or_fail(*args: str, env: dict[str, str] | None = None) -> str:
+    res = git(*args, env=env)
+    if res.returncode != 0:
+        raise SyncError(last_line(res) or f"git {args[0]} failed")
+    return res.stdout.strip()
+
+
+def last_line(res: subprocess.CompletedProcess) -> str:
+    lines = [line for line in (res.stderr or res.stdout).splitlines() if line.strip()]
+    return lines[-1].strip() if lines else ""
+
+
+def plural(n: int, word: str = "commit") -> str:
+    return f"{n} {word}" if n == 1 else f"{n} {word}s"
+
+
+def move_to(branch: str, target: str) -> None:
+    """Point the branch at target, keeping uncommitted changes; git refuses if they are in the way."""
+    res = git("checkout", "--quiet", "--no-track", "-B", branch, target)
+    if res.returncode != 0:
+        files = [line.strip() for line in res.stderr.splitlines() if line.startswith("\t")]
+        if files:
+            raise SyncError("Your uncommitted changes touch files that also changed on GitHub", files, conflict=True)
+        raise SyncError(last_line(res) or "git checkout failed")
+
+
+def rebased(upstream: str) -> str:
+    """Local commits replayed on top of upstream, in a throwaway worktree so a conflict never reaches the repo."""
+    with tempfile.TemporaryDirectory(prefix="dotfiles-") as tmp:
+        tree = Path(tmp) / "rebase"
+        try:
+            git_or_fail("worktree", "add", "--quiet", "--detach", str(tree), "HEAD")
+            res = git("rebase", "--quiet", upstream, cwd=tree)
+            if res.returncode != 0:
+                files = git("diff", "--name-only", "--diff-filter=U", cwd=tree).stdout.split("\n")
+                files = [f for f in files if f]
+                if files:
+                    raise SyncError("Your unpushed commits conflict with the ones on GitHub", files, conflict=True)
+                raise SyncError(last_line(res) or "git rebase failed")
+            return git("rev-parse", "HEAD", cwd=tree).stdout.strip()
+        finally:
+            git("worktree", "remove", "--force", "--force", str(tree))
+
+
+def set_aside(branch: str, upstream: str) -> str:
+    """Save every local commit and edit in an aside/ branch and leave the repo like upstream."""
+    base = f"aside/{HOST_NAME}-{time.strftime('%Y-%m-%d')}"
+    name, n = base, 2
+    while git("show-ref", "--verify", "--quiet", f"refs/heads/{name}").returncode == 0:
+        name, n = f"{base}-{n}", n + 1
+
+    # A separate index, so nothing changes until the branch exists.
+    with tempfile.TemporaryDirectory(prefix="dotfiles-") as tmp:
+        env = {"GIT_INDEX_FILE": str(Path(tmp) / "index")}
+        git_or_fail("read-tree", "HEAD", env=env)
+        git_or_fail("add", "--all", ".", env=env)
+        tree = git_or_fail("write-tree", env=env)
+    commit = git_or_fail("rev-parse", "HEAD")
+    if tree != git_or_fail("rev-parse", "HEAD^{tree}"):
+        commit = git_or_fail("commit-tree", tree, "-p", commit, "-m", f"wip: local changes set aside on {HOST_NAME}")
+    git_or_fail("branch", "--no-track", name, commit)
+
+    # Through the new branch, so new files are tracked there and leave with it.
+    git_or_fail("checkout", "--quiet", "--force", name)
+    move_to(branch, upstream)
+    return name
+
+
+def aside_branches() -> list[str]:
+    return git_out(["for-each-ref", "--format=%(refname:short)", "--no-merged=HEAD", "refs/heads/aside/"]).splitlines()
+
+
+def print_aside_reminder() -> None:
+    for name in aside_branches():
+        print(f"  {warn('●')} Changes set aside in {accent(name)}  {dim(f'git merge {name}, or git branch -D {name}')}")
+
+
+def sync_repo(aside: bool) -> tuple[bool, str]:
+    """Bring the repo up to date with GitHub. Returns (synced, message); raises SyncError if it can't."""
+    git_dir = Path(git_or_fail("rev-parse", "--absolute-git-dir"))
+    if any((git_dir / f).exists() for f in ("rebase-merge", "rebase-apply", "MERGE_HEAD")):
+        raise SyncError("A merge or rebase is already in progress; finish or abort it first")
+
+    branch = git("symbolic-ref", "--short", "--quiet", "HEAD").stdout.strip()
+    upstream = git("rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}").stdout.strip() if branch else ""
+    if not upstream:
+        return False, f"Not pulling: {branch or 'detached HEAD'} doesn't follow a GitHub branch"
+
+    try:
+        res = git("fetch", "--quiet", timeout=30)
+        error = re.sub(r"^fatal: (unable to access '[^']*': )?", "", last_line(res))
+        failed = res.returncode != 0
+    except subprocess.TimeoutExpired:
+        failed, error = True, "timed out"
+    if failed:
+        return False, f"Couldn't reach GitHub, using the local version ({error or 'git fetch failed'})"
+
+    ahead, behind = map(int, git_or_fail("rev-list", "--left-right", "--count", f"HEAD...{upstream}").split())
+    to_push = f", {ahead} to push" if ahead else ""
+    if behind == 0:
+        return True, f"Up to date with GitHub{to_push}"
+
+    try:
+        move_to(branch, rebased(upstream) if ahead else upstream)
+    except SyncError as e:
+        if not (aside and e.conflict):
+            raise
+        name = set_aside(branch, upstream)
+        return True, f"Pulled {plural(behind)}, your changes are in {name}"
+    return True, f"Pulled {plural(behind)}{to_push}"
+
+
 def cmd_help(sub: str | None = None) -> int:
     if sub == "update":
         print()
-        print(f"  {bold('dotfiles update')}  {dim('Rebuild and activate this machine')}")
+        print(f"  {bold('dotfiles update')}  {dim('Pull the latest commits, rebuild and activate this machine')}")
         print()
-        print(f"  {bold('Usage')}   {accent('dotfiles update')} {dim('[-p|--pull] [-v|--verbose]')}")
+        print(f"  {bold('Usage')}   {accent('dotfiles update')} {dim('[--aside | --no-pull] [-v|--verbose]')}")
         print()
         print(f"  {bold('Options')}")
-        print(f"    {accent('-p, --pull')}       Pull latest commits before rebuilding")
+        print(f"    {accent('--aside')}          If your changes conflict with GitHub, move them to an aside/ branch")
+        print(f"    {accent('--no-pull')}        Build what's in the repo, without touching git")
         print(f"    {accent('-v, --verbose')}    Stream the raw Nix / Home Manager output")
         print()
         return 0
@@ -519,7 +654,7 @@ def cmd_help(sub: str | None = None) -> int:
     print()
     print(f"  {bold('Commands')}")
     rows = [
-        ("update", "[-p|--pull] [-v|--verbose]", "Rebuild and activate this machine (also `update`)"),
+        ("update", "[--aside | --no-pull] [-v]", "Pull, rebuild and activate this machine (also `update`)"),
         ("version", "", "Installed vs repo version and status (also `version`)"),
         ("log", "", "Full output of the last update"),
     ]
@@ -572,12 +707,12 @@ def cmd_version() -> int:
 
     if not up_to_date:
         if pending and pending > 0:
-            plural = "commit" if pending == 1 else "commits"
-            print(f"  {dim('Pending  ')}  {accent(f'{pending} {plural}')} · run {accent('update')}")
+            print(f"  {dim('Pending  ')}  {accent(plural(pending))} · run {accent('update')}")
         elif dirty:
             print(f"  {dim('Pending  ')}  local edits in {display_repo} · run {accent('update')}")
         else:
             print(f"  {dim('Pending  ')}  run {accent('update')} to apply v{r_ver} ({r_rev})")
+    print_aside_reminder()
     print()
     return 0
 
@@ -590,7 +725,7 @@ def cmd_log() -> int:
     return 0
 
 
-def cmd_update(pull: bool, verbose: bool) -> int:
+def cmd_update(pull: bool, aside: bool, verbose: bool) -> int:
     if not REPO_PATH.is_dir():
         print(f"\n  {warn('!')} Dotfiles repo not found at {REPO_PATH}\n", file=sys.stderr)
         return 1
@@ -604,24 +739,31 @@ def cmd_update(pull: bool, verbose: bool) -> int:
     print()
 
     if pull:
-        sp = Spinner("Pulling latest changes…").start()
-        res = subprocess.run(
-            ["git", "-C", str(REPO_PATH), "pull", "--rebase"],
-            capture_output=True,
-            text=True,
-        )
-        if res.returncode != 0:
-            sp.finish(False, "Pull failed")
-            err = (res.stderr or res.stdout).strip()
-            if err:
-                print()
-                for line in err.splitlines()[:12]:
-                    print(f"    {line}")
+        sp = Spinner("Pulling the latest changes…").start()
+        try:
+            synced, message = sync_repo(aside)
+        except KeyboardInterrupt:
+            sp.finish(False, "Cancelled")
             print()
-            return res.returncode
+            return 130
+        except SyncError as e:
+            sp.finish(False, "Not updated, the repo is as it was")
+            print()
+            print(f"  {bold(warn('Conflict' if e.conflict else 'Error'))}  {e}")
+            for f in e.files:
+                print(f"    {f}")
+            print()
+            if e.conflict:
+                print(f"  {accent('›')} {accent('update --aside')}    {dim('move your changes to another branch and update')}")
+                print(f"  {accent('›')} {accent('update --no-pull')}  {dim('build your version, without the new commits')}")
+            else:
+                print(f"  {accent('›')} {accent('update --no-pull')}  {dim('build without touching git')}")
+            print()
+            return 1
         r_ver = repo_version()
         r_rev = repo_rev()
-        sp.finish(True, f"Pulled {r_rev}")
+        sp.finish(synced, message)
+    print_aside_reminder()
 
     cmd, needs_sudo = build_command()
     keepalive_stop = threading.Event()
@@ -724,13 +866,17 @@ def main(argv: list[str]) -> int:
     if cmd == "update":
         if any(a in ("-h", "--help") for a in rest):
             return cmd_help("update")
-        pull = any(a in ("-p", "--pull") for a in rest)
+        pull = "--no-pull" not in rest
+        aside = "--aside" in rest
         verbose = any(a in ("-v", "--verbose") for a in rest)
-        unknown = [a for a in rest if a not in ("-p", "--pull", "-v", "--verbose")]
+        unknown = [a for a in rest if a not in ("-p", "--pull", "--no-pull", "--aside", "-v", "--verbose")]
         if unknown:
             print(f"\n  {warn('!')} Unknown option: {' '.join(unknown)}\n", file=sys.stderr)
             return 2
-        return cmd_update(pull=pull, verbose=verbose)
+        if aside and not pull:
+            print(f"\n  {warn('!')} --aside and --no-pull can't go together\n", file=sys.stderr)
+            return 2
+        return cmd_update(pull=pull, aside=aside, verbose=verbose)
 
     if cmd == "log":
         if any(a in ("-h", "--help") for a in rest):
