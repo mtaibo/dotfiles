@@ -9,14 +9,12 @@ let
   repoPath = if isDarwin then "~/Dotfiles" else "~/dotfiles";
   flakeAttr = if isDarwin then hostName else if hostKind == "tphome" then "tphome" else "";
 
-  scriptSrc = builtins.replaceStrings
-    [ "@version@" "@rev@" "@hostKind@" "@hostName@" "@system@" "@repoPath@" "@flakeAttr@" ]
-    [ dotfilesMeta.version dotfilesMeta.rev hostKind hostName system repoPath flakeAttr ]
-    (builtins.readFile ../../assets/dotfiles-cli/dotfiles.py);
-
-  dotfilesCli = pkgs.writers.writePython3Bin "dotfiles" {
-    flakeIgnore = [ "E501" "E203" ];
-  } scriptSrc;
+  dotfilesCli = import ../lib { inherit pkgs; } "dotfiles" {
+    vars = {
+      inherit (dotfilesMeta) version rev;
+      inherit hostKind hostName system repoPath flakeAttr;
+    };
+  };
 in {
   home.packages = [ dotfilesCli ];
 }

@@ -2,11 +2,7 @@
 let
   inherit (pkgs.stdenv.hostPlatform) isDarwin isLinux;
 in {
-  home.packages = [
-    pkgs.tmux
-    # `pull`: git pull every GitHub repo in ~/workspace plus the dotfiles.
-    (pkgs.writeShellScriptBin "pull" (builtins.readFile ./pull.sh))
-  ];
+  home.packages = [ pkgs.tmux ];
 
   home.file.".hushlogin".text = "";
 

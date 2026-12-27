@@ -12,7 +12,9 @@ import threading
 import time
 from pathlib import Path
 
-# Injected by modules/home/dotfiles-cli.nix at build time.
+from cli import IS_TTY, SPINNER_FRAMES, Spinner, accent, bold, dim, fmt_seconds, green, track, warn
+
+# Injected by tools/dotfiles at build time.
 INSTALLED_VERSION = "@version@"
 INSTALLED_REV = "@rev@"
 HOST_KIND = "@hostKind@"  # "darwin" | "nixos" | "tphome"
@@ -26,8 +28,6 @@ LAST_UPDATE_FILE = STATE_DIR / "last-update"
 HISTORY_FILE = STATE_DIR / "timings.json"
 LOG_FILE = Path("/tmp/dotfiles-update.log")
 
-IS_TTY = sys.stdout.isatty()
-SPINNER_FRAMES = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
 BAR_WIDTH = 22
 
 # Ordered stages per host kind (fetch & build are inserted dynamically when Nix reports them).
@@ -42,35 +42,6 @@ DEFAULT_PHASES = {
     "nixos": {"eval": 8.0, "system": 6.0, "home": 4.0, "sec_per_fetch": 0.15, "sec_per_build": 3.0},
     "tphome": {"eval": 6.0, "home": 5.0, "sec_per_fetch": 0.25, "sec_per_build": 4.0},
 }
-
-
-def paint(code: str, text: str) -> str:
-    return f"\x1b[{code}m{text}\x1b[0m" if IS_TTY else text
-
-
-def accent(text: str) -> str:
-    return paint("38;5;75", text)
-
-
-def green(text: str) -> str:
-    return paint("38;5;114", text)
-
-
-def warn(text: str) -> str:
-    return paint("38;5;215", text)
-
-
-def dim(text: str) -> str:
-    # Grey rather than faint, which some terminals (Termius) draw as plain white.
-    return paint("90", text)
-
-
-def track(text: str) -> str:
-    return paint("2;90", text)
-
-
-def bold(text: str) -> str:
-    return paint("1", text)
 
 
 def git_out(args: list[str]) -> str:
@@ -129,14 +100,6 @@ def ago(ts: int) -> str:
     return f"{s // 86400} d {(s % 86400) // 3600} h ago"
 
 
-def fmt_duration(seconds: float) -> str:
-    if seconds < 60:
-        return f"{seconds:.1f} s"
-    mins = int(seconds) // 60
-    rem = int(seconds) % 60
-    return f"{mins} m {rem} s"
-
-
 def fmt_eta(seconds: float) -> str:
     s = max(1, int(round(seconds)))
     if s < 60:
@@ -180,44 +143,6 @@ def save_timings(measured: dict[str, float]) -> None:
         HISTORY_FILE.write_text(json.dumps({"phases": merged}, indent=2) + "\n", encoding="utf-8")
     except Exception:
         pass
-
-
-class Spinner:
-    """Simple spinner for short steps like git pull."""
-
-    def __init__(self, label: str):
-        self._label = label
-        self._stop = threading.Event()
-        self._start = time.monotonic()
-        self._thread = threading.Thread(target=self._run, daemon=True)
-
-    def start(self) -> "Spinner":
-        if IS_TTY:
-            self._thread.start()
-        else:
-            print(f"  {accent('›')} {self._label}")
-        return self
-
-    def _run(self) -> None:
-        i = 0
-        while not self._stop.is_set():
-            elapsed = time.monotonic() - self._start
-            frame = accent(SPINNER_FRAMES[i % len(SPINNER_FRAMES)])
-            sys.stdout.write(f"\r\x1b[2K  {frame} {self._label}  {dim(fmt_duration(elapsed))}")
-            sys.stdout.flush()
-            i += 1
-            self._stop.wait(0.08)
-
-    def finish(self, ok: bool, message: str) -> float:
-        elapsed = time.monotonic() - self._start
-        self._stop.set()
-        if IS_TTY:
-            self._thread.join(timeout=1.0)
-            sys.stdout.write("\r\x1b[2K")
-        sym = green("✓") if ok else warn("!")
-        print(f"  {sym} {message}  {dim(f'({fmt_duration(elapsed)})')}")
-        sys.stdout.flush()
-        return elapsed
 
 
 def bar_layout() -> tuple[bool, int, int]:
@@ -399,7 +324,7 @@ class ProgressBar:
             wide, label_width, bar_width = bar_layout()
             bar = self._render_bar(pct, bar_width)
             pct_s = bold(f"{int(pct * 100):>2d}%")
-            meta = fmt_duration(elapsed)
+            meta = fmt_seconds(elapsed)
             if eta is not None:
                 meta = f"{meta} · {fmt_eta(eta)}" if wide else fmt_eta(eta)
             sys.stdout.write(f"\r\x1b[2K  {frame} {label[:label_width]:<{label_width}} {bar}  {pct_s}  {dim(meta)}")
@@ -434,7 +359,7 @@ class ProgressBar:
         bar = green("━" * bar_width) if ok else warn("━" * filled) + track("━" * (bar_width - filled))
         pct_s = green("100%") if ok else warn(f"{int(self._shown * 100):>2d}%")
         middle = f" {bar}  {pct_s}" if len(message) <= label_width else ""
-        print(f"  {sym} {message:<{label_width}}{middle}  {dim(fmt_duration(elapsed))}")
+        print(f"  {sym} {message:<{label_width}}{middle}  {dim(fmt_seconds(elapsed))}")
         sys.stdout.flush()
         return elapsed
 
@@ -802,9 +727,9 @@ def cmd_update(pull: bool, aside: bool, verbose: bool) -> int:
         if res.returncode == 0:
             STATE_DIR.mkdir(parents=True, exist_ok=True)
             LAST_UPDATE_FILE.write_text(str(int(time.time())), encoding="utf-8")
-            print(f"\n  {green('✓')} Updated to v{r_ver} · {r_rev}  {dim(f'({fmt_duration(elapsed)})')}\n")
+            print(f"\n  {green('✓')} Updated to v{r_ver} · {r_rev}  {dim(f'({fmt_seconds(elapsed)})')}\n")
         else:
-            print(f"\n  {warn('!')} Update failed (exit {res.returncode}, {fmt_duration(elapsed)})\n", file=sys.stderr)
+            print(f"\n  {warn('!')} Update failed (exit {res.returncode}, {fmt_seconds(elapsed)})\n", file=sys.stderr)
         return res.returncode
 
     estimates, calibrated = load_timings()

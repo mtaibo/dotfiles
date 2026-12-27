@@ -1,9 +1,9 @@
 # Working with the lid closed: the guard that ends the mode on too much heat, low
 # battery or the time limit, and SSH over Tailscale to control it (`mac`,
-# modules/home/mac-cli.nix).
+# tools/mac).
 { pkgs, ... }:
 let
-  mac = "${import ../common/cli.nix { inherit pkgs; } "mac"}/bin/mac";
+  mac = "${import ../../tools/lib { inherit pkgs; } "mac" { }}/bin/mac";
   piAddress = "100.117.91.125"; # tphome over Tailscale
   piKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDcy59zApxL2vtZEPRdpSRJYyH7NpYgY8PYRhwhFgN2n";
 in {

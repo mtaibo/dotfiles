@@ -91,13 +91,13 @@ let
     fi
   '';
 
-  # `desktop-control info|status|sessions|off`: what the `desktop` command (modules/home/desktop-cli.nix)
+  # `desktop-control info|status|sessions|off`: what the `desktop` command (tools/desktop)
   # asks this computer. As the Pi's forced SSH command, it's all its key can do.
   control = pkgs.writeShellScriptBin "desktop-control" ''
     PATH=${lib.makeBinPath [ pkgs.coreutils pkgs.gawk pkgs.iproute2 pkgs.procps config.systemd.package ]}
     case "''${SSH_ORIGINAL_COMMAND:-''${1:-}}" in
       off) exec systemctl poweroff ;;
-      # The live monitor (modules/home/status.nix); it needs a terminal.
+      # The live monitor (tools/status); it needs a terminal.
       status | */bin/desktop-control\ status)
         PATH=/run/current-system/sw/bin exec /etc/profiles/per-user/migueltaibo/bin/status ;;
       # Claude's sessions for the Pi's `crc`: listed, picked up or closed, never opened.

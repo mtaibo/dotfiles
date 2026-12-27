@@ -59,7 +59,7 @@ in {
     # Game streaming client for the desktop's Sunshine.
     moonlight-qt
     # GTA VI viewer: hours, sessions and backups from Store; plays through Moonlight.
-    (pkgs.callPackage ../../packages/gta6 { })
+    (pkgs.callPackage ../../tools/gta6/package.nix { })
   ];
 
   environment.variables.ANDROID_HOME = "${androidSdk}/libexec/android-sdk";

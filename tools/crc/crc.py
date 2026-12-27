@@ -19,7 +19,7 @@ from pathlib import Path
 from tui import Message, Terminal, card, fit, last_line, paint, run, ssh_open, ssh_options, width
 
 IS_MAC = sys.platform == "darwin"
-# Injected by modules/common/cli.nix at build time.
+# Injected by tools/lib at build time.
 ON_PI = "@onPi@" == "1"
 PREFIX = "crc-"
 USAGE = """uso: crc [start [opciones] | catch | close]
@@ -251,7 +251,7 @@ def ask_all() -> tuple[list[Session], dict[str, str]]:
     return [s for found, _ in answers for s in found], {d.key: wrong for d, (_, wrong) in zip(OTHERS, answers)}
 
 
-# ── The Mac with the lid closed (assets/mac/mac.py) ─────────────────────────
+# ── The Mac with the lid closed (tools/mac/mac.py) ─────────────────────────
 
 def stay_awake() -> str:
     """Lets the Mac work with the lid closed and stops charging at 80 %. Returns what to tell."""

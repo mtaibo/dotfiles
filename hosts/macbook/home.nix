@@ -3,8 +3,8 @@
     ../../modules/home
     ../../modules/home/dev.nix
     ../../modules/home/blender.nix
-    ../../modules/home/desktop-cli.nix
-    ../../modules/home/mac-cli.nix
+    ../../tools/desktop
+    ../../tools/mac
     ../../modules/home/browsers/firefox-darwin.nix
     ../../modules/home/darwin/swift-apps.nix
   ];

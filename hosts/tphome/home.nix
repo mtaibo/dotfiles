@@ -33,13 +33,13 @@ let
 in {
   imports = [
     ../../modules/home/base.nix
-    ../../modules/home/desktop-cli.nix
-    ../../modules/home/mac-cli.nix
+    ../../tools/desktop
+    ../../tools/mac
   ];
 
   home.packages = with pkgs; [
     dnsmasq
-    (callPackage ../../packages/gta6 { })
+    (callPackage ../../tools/gta6/package.nix { })
     # `wol desktop [user]`: wakes the desktop in remote mode from anywhere via
     # `ssh tphome ~/.nix-profile/bin/wol desktop [miguel|pablo]`.
     (pkgs.writeShellScriptBin "wol" ''

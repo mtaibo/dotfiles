@@ -4,7 +4,7 @@
 # lid-closed mode (`mac`, modules/darwin/lid-closed.nix).
 { pkgs, ... }:
 let
-  crc = import ../common/cli.nix { inherit pkgs; } "crc";
+  crc = import ../lib { inherit pkgs; } "crc" { };
 in {
   home.packages = [
     crc

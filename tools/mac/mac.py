@@ -17,7 +17,7 @@ from pathlib import Path
 
 from tui import Message, Terminal, fmt_duration, last_line, run, ssh_open, ssh_options
 
-# Injected by modules/common/cli.nix at build time.
+# Injected by tools/lib at build time.
 ON_PI = "@onPi@" == "1"
 IS_MAC = sys.platform == "darwin"
 

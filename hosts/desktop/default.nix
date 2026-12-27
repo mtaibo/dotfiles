@@ -36,13 +36,13 @@
     imports = [
       ../../modules/home/blender.nix
       ../../modules/home/desktop/assetto-corsa.nix
-      ../../modules/home/mac-cli.nix
+      ../../tools/mac
     ];
     home.file."shared".source = config.lib.file.mkOutOfStoreSymlink "/mnt/shared";
   };
 
-  # System-wide `gta6` launcher (packages/gta6, Rust).
+  # System-wide `gta6` launcher (tools/gta6, Rust).
   environment.systemPackages = [
-    (pkgs.callPackage ../../packages/gta6 { })
+    (pkgs.callPackage ../../tools/gta6/package.nix { })
   ];
 }

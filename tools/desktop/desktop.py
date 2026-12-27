@@ -14,7 +14,7 @@ import time
 import tty
 from pathlib import Path
 
-# Injected by modules/home/desktop-cli.nix at build time.
+# Injected by tools/lib at build time.
 ON_PI = "@onPi@" == "1"
 
 HOST = "100.72.243.69"
