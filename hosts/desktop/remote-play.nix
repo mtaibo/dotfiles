@@ -4,6 +4,7 @@
 { config, lib, pkgs, pkgsUnstable, ... }:
 let
   run = "/run/remote-play";
+  machine = "/run/tpcloud-machine"; # TPCloud's Machines reads this computer's mode from its `mode` file
   wakeUrl = "http://192.168.1.160:8770/wake"; # tphome, hosts/tphome/home.nix
   hyprctl = "${config.programs.hyprland.package}/bin/hyprctl";
   jq = "${pkgs.jq}/bin/jq";
@@ -12,7 +13,8 @@ let
   detect = pkgs.writeShellScript "remote-play-detect" ''
     set -u
     PATH=${lib.makeBinPath [ pkgs.coreutils pkgs.curl pkgs.gnused ]}
-    mkdir -p ${run} /var/lib/remote-play
+    mkdir -p ${run} /var/lib/remote-play ${machine}
+    echo local > ${machine}/mode
     rm -f ${run}/user
     : > ${run}/sddm.conf
     for _ in $(seq 10); do
@@ -31,6 +33,7 @@ let
     [ $((now - time)) -le 600 ] && [ $((time - now)) -le 60 ] || exit 0
     echo "$time" > /var/lib/remote-play/last
     echo "$user" > ${run}/user
+    echo "remote $user" > ${machine}/mode
     printf '[Autologin]\nUser=%s\nSession=hyprland.desktop\n' "$user" > ${run}/sddm.conf
     echo "remote boot for $user"
   '';
@@ -160,6 +163,8 @@ in {
     before = [ "display-manager.service" ];
     after = [ "network-online.target" ];
     wants = [ "network-online.target" ];
+    # Run again by a rebuild, it would end the remote mode in use.
+    restartIfChanged = false;
     serviceConfig = {
       Type = "oneshot";
       RemainAfterExit = true;

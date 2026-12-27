@@ -10,6 +10,7 @@
     ./cooling.nix
     ./rgb.nix
     ./remote-play.nix
+    ./machines.nix
   ];
 
   networking.hostName = "desktop";
