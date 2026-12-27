@@ -1,6 +1,7 @@
 # Desktop RGB lighting: Gigabyte RGB Fusion 2 (board + ARGB headers), Gigabyte
 # RTX 4070 Eagle OC (I2C), Logitech G502 via OpenRGB 1.x, plus Royal Kludge
-# RK84N RGB keyboard over hidraw.
+# RK84N RGB keyboard over hidraw. All of it stays off in remote mode
+# (remote-play.nix), without touching the chosen colours.
 { pkgs, pkgsUnstable, ... }:
 let
   openrgb = pkgsUnstable.openrgb;
@@ -16,8 +17,8 @@ let
 
   parseAwk = pkgs.writeText "rgb-parse.awk" ''
     function flush() {
-      if (idx != "") print idx "|" type "|" mode "|" zones "|" name
-      idx = ""; type = ""; mode = ""; zones = ""
+      if (idx != "") print idx "|" type "|" mode "|" off "|" zones "|" name
+      idx = ""; type = ""; mode = ""; off = ""; zones = ""
     }
     /^[0-9]+: / { flush(); idx = $1; sub(":", "", idx); name = $0; sub(/^[0-9]+: /, "", name) }
     /^ *Type:/ { type = $0; sub(/^ *Type: */, "", type) }
@@ -25,6 +26,7 @@ let
       m = tolower($0); gsub(/[\[\]']/, "", m)
       if (m ~ / static( |$)/) mode = "static"
       else if (m ~ / direct( |$)/) mode = "direct"
+      if (m ~ / off( |$)/) off = "off"
     }
     /^ *Zones:/ {
       z = $0; sub(/^ *Zones: */, "", z)
@@ -202,17 +204,25 @@ in {
       cfg=${dir}/config.json
       [ -s "$cfg" ] || echo '${defaultConfig}' > "$cfg"
       chgrp users "$cfg"; chmod 664 "$cfg"
-      eff() { jq -r --arg k "$1" -f ${effectiveJq} "$cfg"; }
+      eff() {
+        if [ -e /run/remote-play/user ]; then echo 000000; return; fi
+        jq -r --arg k "$1" -f ${effectiveJq} "$cfg"
+      }
 
       list=$(${openrgb}/bin/openrgb --noautoconnect --list-detailed 2>/dev/null || true)
       echo "$list" | grep -E '^[0-9]+: |Modes:|Zones:' || true
       devs='[]'; args=()
-      while IFS='|' read -r idx type mode zones name; do
+      while IFS='|' read -r idx type mode off zones name; do
         key=$(tr 'A-Z ' 'a-z_' <<< "$type")
         devs=$(jq -c --arg k "$key" --arg n "$name" '. + [{key: $k, name: $n}]' <<< "$devs")
         [ -n "$mode" ] || continue
         for z in $zones; do args+=(--device "$idx" --zone "$z" --size 120); done
-        args+=(--device "$idx" --mode "$mode" --color "$(eff "$key")")
+        color=$(eff "$key")
+        if [ "$color" = 000000 ] && [ -n "$off" ]; then
+          args+=(--device "$idx" --mode off)
+        else
+          args+=(--device "$idx" --mode "$mode" --color "$color")
+        fi
       done < <(echo "$list" | awk -f ${parseAwk})
       if [ "''${#args[@]}" -gt 0 ]; then
         ${openrgb}/bin/openrgb --noautoconnect "''${args[@]}" || true

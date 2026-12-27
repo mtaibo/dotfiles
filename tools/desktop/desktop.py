@@ -283,7 +283,7 @@ def set_mode(value: str) -> list[str]:
 
 
 def to_remote(user: str) -> str:
-    error = step_units("Preparando el modo remoto", "Modo remoto activado", set_mode(user))
+    error = step_units("Preparando el modo remoto", "Modo remoto activado, luces apagadas", set_mode(user))
     if error:
         return error
     error = step_units("Cambiando la pantalla", "Pantalla, teclado y ratón apagados", ["--user", "restart", "remote-play-session.service"])
@@ -299,7 +299,7 @@ def to_local() -> str:
     error = step_units("Encendiendo la pantalla", "Pantalla, teclado y ratón encendidos", ["--user", "start", "remote-play-local.service"])
     if error:
         return f"{error}\n    Sigue en modo remoto: ¿está encendido el monitor?"
-    return step_units("Quitando el modo remoto", "Modo local activado", set_mode("local"), ["--user", "stop", "remote-play-session.service"]) \
+    return step_units("Quitando el modo remoto", "Modo local activado, luces encendidas", set_mode("local"), ["--user", "stop", "remote-play-session.service"]) \
         or step_units("Reiniciando Sunshine", "Moonlight listo", ["--user", "restart", "sunshine.service"])
 
 
@@ -326,7 +326,7 @@ def cmd_change(target: str, sure: bool) -> int:
         warnings.append("Moonlight se desconectará: vuelve a entrar")
     if target == "remote":
         warnings += [
-            "La pantalla, el teclado y el ratón de aquí se apagan",
+            "La pantalla, las luces, el teclado y el ratón se apagan",
             "Solo se podrá usar por SSH o Moonlight",
             f"Se vuelve con {bold('desktop change')} por SSH",
             "Si nadie lo usa en 30 min, se apaga solo",

@@ -13,9 +13,12 @@ let
   jq = "${pkgs.jq}/bin/jq";
   grep = "${pkgs.gnugrep}/bin/grep";
 
+  # The LEDs follow the mode (rgb.nix): off in remote, the chosen colours in local.
+  lights = "systemctl restart --no-block rgb-color.service || true";
+
   detect = pkgs.writeShellScript "remote-play-detect" ''
     set -u
-    PATH=${lib.makeBinPath [ pkgs.coreutils pkgs.curl pkgs.gnused ]}
+    PATH=${lib.makeBinPath [ pkgs.coreutils pkgs.curl pkgs.gnused config.systemd.package ]}
     mkdir -p ${run} /var/lib/remote-play ${machine}
     echo local > ${machine}/mode
     rm -f ${run}/user
@@ -38,6 +41,7 @@ let
     echo "$user" > ${run}/user
     echo "remote $user" > ${machine}/mode
     printf '[Autologin]\nUser=%s\nSession=hyprland.desktop\n' "$user" > ${run}/sddm.conf
+    ${lights}
     echo "remote boot for $user"
   '';
 
@@ -81,7 +85,7 @@ let
   # Root's half of `desktop change`: local, or the user the remote mode is for.
   setMode = pkgs.writeShellScript "remote-play-mode" ''
     set -eu
-    PATH=${lib.makeBinPath [ pkgs.coreutils ]}
+    PATH=${lib.makeBinPath [ pkgs.coreutils config.systemd.package ]}
     case "$1" in
       local)
         rm -f ${run}/user
@@ -93,6 +97,7 @@ let
         echo "remote $1" > ${machine}/mode ;;
       *) exit 2 ;;
     esac
+    ${lights}
   '';
 
   stream = pkgs.writeShellScript "remote-play-stream" ''
