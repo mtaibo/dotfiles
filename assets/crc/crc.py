@@ -76,6 +76,7 @@ class Session:
     sid: str = ""
     pid: int = 0
     busy: bool = False
+    asking: bool = False  # Claude waits for an answer
     device: str = HERE
 
 
@@ -91,9 +92,29 @@ def tmux_panes() -> dict[int, str]:
     return {int(p[0]): p[1] for p in panes if len(p) == 2 and p[1].startswith(PREFIX)}
 
 
+CONFIG = Path(ENV.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
+
+
 def transcript(sid: str) -> Path | None:
-    base = Path(ENV.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "projects"
-    return max(base.glob(f"*/{sid}.jsonl"), key=lambda f: f.stat().st_mtime, default=None) if sid else None
+    return max((CONFIG / "projects").glob(f"*/{sid}.jsonl"), key=lambda f: f.stat().st_mtime, default=None) if sid else None
+
+
+def job_of(ref: str) -> dict:
+    """What Claude keeps about a background session."""
+    try:
+        job = json.loads((CONFIG / "jobs" / ref / "state.json").read_text())
+    except (OSError, ValueError):
+        return {}
+    return job if isinstance(job, dict) else {}
+
+
+def saved_as(ref: str, sid: str) -> str:
+    """The conversation a background session can be resumed from, "" if there's none. /bg gives
+    it a new id, but until its next message everything is still under the one it had."""
+    if transcript(sid):
+        return sid
+    job = job_of(ref)
+    return next((job[k] for k in ("resumeSessionId", "movedFromSessionId") if isinstance(job.get(k), str) and transcript(job[k])), "")
 
 
 def recent(sid: str) -> bool:
@@ -102,11 +123,16 @@ def recent(sid: str) -> bool:
     return bool(file) and time.time() - file.stat().st_mtime < 86400
 
 
-def model_of(sid: str) -> list[str]:
-    """Options to go on with the model it was using: resuming goes back to the default one."""
+def options_of(ref: str, sid: str) -> list[str]:
+    """Options to go on with the same model and permissions: resuming goes back to the default ones."""
+    flags = job_of(ref).get("respawnFlags")
+    flags = [str(f) for f in flags] if isinstance(flags, list) else []
+    kept = [part for name, value in zip(flags, flags[1:]) if name in ("--model", "--permission-mode", "--effort") for part in (name, value)]
     file = transcript(sid)
-    used = re.findall(r'"model":"(claude-[\w.-]+)"', file.read_text(errors="replace")) if file else []
-    return ["--model", used[-1]] if used else []
+    if "--model" not in kept and file:
+        used = re.findall(r'"model":"(claude-[\w.-]+)"', file.read_text(errors="replace"))
+        kept += ["--model", used[-1]] if used else []
+    return kept
 
 
 def sessions() -> list[Session] | None:
@@ -126,15 +152,18 @@ def sessions() -> list[Session] | None:
         pid = up = d.get("pid", 0)
         while up > 1 and up not in panes:
             up = tree.get(up, 0)
-        s = Session(d.get("name") or "Sin nombre", d.get("cwd", ""), "tmux" if up in panes else "terminal", panes.get(up, ""), d.get("sessionId", ""), pid, d.get("status") == "busy")
+        s = Session(d.get("name") or "Sin nombre", d.get("cwd", ""), "tmux" if up in panes else "terminal", panes.get(up, ""), d.get("sessionId", ""), pid, d.get("status") == "busy", d.get("status") == "waiting")
         open_ids.add(s.sid)
         found.append(s)
     used = {s.ref for s in found}
-    found += [Session("Esperando conexión", "", "tmux", ref) for ref in sorted(set(panes.values()) - used)]
+    found += [Session("Esperando respuesta", "", "tmux", ref, asking=True) for ref in sorted(set(panes.values()) - used)]
     for d in listed:
+        if d.get("kind") != "background" or not d.get("id") or d.get("sessionId") in open_ids:
+            continue
+        saved = saved_as(d["id"], d.get("sessionId", ""))
         # One already moved to tmux stays in Claude's list as finished.
-        if d.get("kind") == "background" and d.get("id") and d.get("sessionId") not in open_ids and (d.get("pid") or recent(d.get("sessionId", ""))):
-            found.append(Session(d.get("name") or "Sin nombre", d.get("cwd", ""), "background", d["id"], d.get("sessionId", ""), d.get("pid") or 0, d.get("status") == "busy"))
+        if d.get("pid") or (saved not in open_ids and recent(saved)):
+            found.append(Session(d.get("name") or "Sin nombre", d.get("cwd", ""), "background", d["id"], d.get("sessionId", ""), d.get("pid") or 0, d.get("status") == "busy", d.get("status") == "waiting"))
     return sorted(found, key=lambda s: ("tmux", "background", "terminal").index(s.where))
 
 
@@ -159,7 +188,7 @@ def ask(device: Device) -> tuple[list[Session], str]:
     for d in listed:
         ref = clean(d.get("ref", ""))
         if REF.fullmatch(ref) or d.get("where") == "terminal":
-            found.append(Session(clean(d.get("name", "")), clean(d.get("cwd", "")), clean(d.get("where", "")), ref, pid=int(d.get("pid") or 0), busy=d.get("busy") is True, device=device.key))
+            found.append(Session(clean(d.get("name", "")), clean(d.get("cwd", "")), clean(d.get("where", "")), ref, pid=int(d.get("pid") or 0), busy=d.get("busy") is True, asking=d.get("asking") is True, device=device.key))
     return found, ""
 
 
@@ -300,30 +329,56 @@ def alive(pid: int) -> bool:
         return False
 
 
-def catch(s: Session) -> str:
-    """Moves a background session to tmux with Remote Control. Returns the error, if any."""
+ASKING = re.compile(r"enter to confirm", re.I)
+
+
+def catch(s: Session) -> tuple[bool, str]:
+    """Moves a background session to tmux with Remote Control. Returns whether it did and what to tell."""
     if not os.path.isdir(s.cwd):
-        return f"{s.name}: ya no existe {s.cwd}"
+        return False, f"{s.name}: ya no existe {s.cwd}"
+    # Nothing is stopped until it's certain that it can go on.
+    saved = saved_as(s.ref, s.sid)
+    if not saved:
+        return False, f"{s.name}: Claude aún no la ha guardado, sigue en segundo plano"
+    if any(x.sid == saved and x.where != "background" for x in sessions() or []):
+        return False, f"{s.name}: ya está abierta en otra terminal"
     if s.pid:
         code, out, err = run(["claude", "stop", s.ref], 30, ENV)
         if code:
-            return f"{s.name}: {last_line(err) or last_line(out)}"
+            return False, f"{s.name}: {last_line(err) or last_line(out)}"
         for _ in range(40):
             if not alive(s.pid):
                 break
             time.sleep(0.25)
         else:
-            return f"{s.name}: no se detiene"
+            return False, f"{s.name}: no se detiene"
+        # Stopping may be what makes Claude save it under its own id.
+        saved = saved_as(s.ref, s.sid) or saved
     try:
-        name = launch(["claude", "--resume", s.sid, "--remote-control", s.name, *model_of(s.sid)], s.cwd)
+        name = launch(["claude", "--resume", saved, "--remote-control", s.name, *options_of(s.ref, saved)], s.cwd)
     except RuntimeError as e:
-        return f"{s.name}: {e}"
-    for _ in range(12):
+        return False, restore(s, str(e))
+    asks = False
+    for _ in range(40):
         time.sleep(0.5)
         if is_dead(name):
-            return f"{s.name}: {discard(name)}"
+            return False, restore(s, discard(name))
+        screen = screen_of(name)
+        asks = bool(ASKING.search(screen))
+        if asks or "remote-control is active" in screen:
+            break
     settled(name)
-    return ""
+    if saved != s.sid:
+        # Its entry would look like another session to pick up.
+        run(["claude", "rm", s.ref], 30, ENV)
+    return True, f"{s.name} te hace una pregunta: ábrela" if asks else ""
+
+
+def restore(s: Session, why: str) -> str:
+    """Puts a background session back as it was."""
+    if s.pid:
+        run(["claude", "respawn", s.ref], 30, ENV)
+    return f"{s.name}: {why}"
 
 
 def waiting(found: list[Session]) -> list[Session]:
@@ -333,12 +388,12 @@ def waiting(found: list[Session]) -> list[Session]:
 def catch_all(found: list[Session]) -> str:
     """Moves every background session that isn't in the middle of something. Returns what to tell."""
     todo, busy = waiting(found), sum(s.where == "background" and s.busy for s in found)
-    errors = [e for e in map(catch, todo) if e]
-    done = len(todo) - len(errors)
+    results = [catch(s) for s in todo]
+    done = sum(ok for ok, _ in results)
     parts = [f"{done} {'sesión pasada' if done == 1 else 'sesiones pasadas'} a tmux"] if done else []
     if busy:
         parts.append(f"{busy} sigue{'n' if busy > 1 else ''} trabajando en segundo plano")
-    parts += errors
+    parts += [text for _, text in results if text]
     if not parts:
         return "No hay sesiones en segundo plano: escribe /bg en la que quieras dejar"
     awake = stay_awake() if done or busy else ""
@@ -458,6 +513,8 @@ def state_of(s: Session) -> tuple[str, str]:
     """(what it's doing, its colour)"""
     if s.busy:
         return "● trabajando", "32"
+    if s.asking and s.where != "terminal":
+        return "● te pregunta", "33"
     if s.where == "background":
         return ("● segundo plano", "33") if s.pid else ("○ parada", "33")
     return "○ en terminal" if s.where == "terminal" else "○ en espera", "90"
