@@ -58,6 +58,28 @@ def t(es: str, en: str) -> str:
     return en if EN else es
 
 
+def read_batteries() -> list[tuple[str, float, bool]]:
+    """(label, percent, plugged in) of the computer's battery and of its wireless devices."""
+    if IS_MAC:
+        battery = psutil.sensors_battery()
+        return [("Mac", battery.percent, bool(battery.power_plugged))] if battery else []
+    own, devices = [], []
+    for path in sorted(Path("/sys/class/power_supply").glob("*")):
+        lines = read(f"{path}/uevent").splitlines()
+        info = dict(line.removeprefix("POWER_SUPPLY_").split("=", 1) for line in lines if "=" in line)
+        if info.get("TYPE", "") != "Battery" or not info.get("CAPACITY", "").isdigit():
+            continue
+        plugged = info.get("STATUS", "") in ("Charging", "Full", "Not charging")
+        if info.get("SCOPE", "") != "Device":
+            own.append((t("Portátil", "Laptop"), float(info.get("CAPACITY", "")), plugged))
+        elif info.get("ONLINE", "") != "0":  # Switched off, a device keeps its last level.
+            model = info.get("MODEL_NAME", "")
+            kinds = {"mouse": t("Ratón", "Mouse"), "keyboard": t("Teclado", "Keyboard"), "controller": t("Mando", "Controller")}
+            name = next((kind for word, kind in kinds.items() if word in model.lower()), model or t("Dispositivo", "Device"))
+            devices.append((name, float(info.get("CAPACITY", "")), plugged))
+    return own + devices
+
+
 # ── Text ────────────────────────────────────────────────────────────────────
 
 ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
@@ -395,7 +417,7 @@ class Monitor:
         self.swap = psutil.swap_memory()
         self.mem_hist.append(self.mem.percent)
         self.gpu_hist.append((self.gpu.value.get("load") if self.gpu else 0) or 0)
-        self.battery = psutil.sensors_battery() if hasattr(psutil, "sensors_battery") else None
+        self.batteries = read_batteries()
 
         iface = self.net.value.get("iface")
         counters = psutil.net_io_counters(pernic=True).get(iface)
@@ -466,10 +488,6 @@ class Screen:
         clock = bold(now.strftime("%H:%M:%S"))
         if w >= 70:
             clock = dim(f"{days[now.weekday()]} {now.day} {months[now.month - 1]}  ") + clock
-        if m.battery:
-            pct = m.battery.percent
-            level = f"{t('Batería', 'Battery')} {num(pct)} %" + (" ⚡" if m.battery.power_plugged else "")
-            clock = (paint("31", level) if pct <= 15 and not m.battery.power_plugged else dim(level)) + "   " + clock
         up = t("encendido", "up") + " " + duration(time.time() - psutil.boot_time())
         info = [m.os, up] if w < 100 else [m.os, platform.release(), up]
         left = f"{accent('●')} {bold(m.host)}  {dim(' · '.join(info))}"
@@ -505,6 +523,22 @@ class Screen:
             rows = [line] if name + width(line) <= w - 4 else parts
             body += [(bold(fit(use.name, name)) if i == 0 else " " * name) + row for i, row in enumerate(rows)]
         return card(t("Actividad", "Activity"), "", body, w)
+
+    def battery(self, w: int) -> list[str]:
+        """One bar per battery, red when it's running out; nothing without any."""
+        if not self.m.batteries:
+            return []
+        inner, body = w - 4, []
+        name = min(max(10, *(width(label) + 2 for label, _, _ in self.m.batteries)), inner // 2)
+        for label, pct, plugged in self.m.batteries:
+            low = pct <= 15 and not plugged
+            state = t("cargando", "charging") if plugged and pct < 100 else t("cargada", "charged") if plugged else ""
+            value = f"{num(pct):>4} %"
+            value = (paint("31", value) if low else value) + (f"  {dim(state)}" if state else "")
+            size = max(0, inner - name - width(value))
+            filled = max(0, min(size, round(pct / 100 * size)))
+            body.append(f"{dim(fit(label, name))}{paint('31' if low else '32', '━' * filled)}{faint('━' * (size - filled))}{value}")
+        return card(t("Batería", "Battery"), "", body, w)
 
     def cpu(self, w: int, rows: int) -> list[str]:
         m, inner = self.m, w - 4
@@ -614,7 +648,7 @@ class Screen:
 
         def build(rows: int, count: int) -> list[str]:
             if w < TWO_COLUMNS:
-                out = self.activity(w) + self.cpu(w, rows) + (self.gpu(w, rows) if has_gpu else [])
+                out = self.activity(w) + self.battery(w) + self.cpu(w, rows) + (self.gpu(w, rows) if has_gpu else [])
                 out += self.temps(w) + self.memory(w, 0) + self.network(w) + self.disks(w)
                 return out + self.processes(w, count)
             lw = (w - 1) // 2
@@ -627,7 +661,7 @@ class Screen:
             net = self.network(rw)
             right = self.memory(rw, max(0, len(left) - len(self.memory(rw, 0)) - len(net))) + net
             left += [" " * lw] * (len(right) - len(left))
-            return self.activity(w) + out + [f"{a} {b}" for a, b in zip(left, right)] + self.processes(w, count)
+            return self.activity(w) + self.battery(w) + out + [f"{a} {b}" for a, b in zip(left, right)] + self.processes(w, count)
 
         rows, count = 3, 5
         spare = space - len(build(rows, count))
