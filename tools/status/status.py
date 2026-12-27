@@ -22,6 +22,7 @@ from pathlib import Path
 import psutil
 
 from activity import Use, read_activity
+from fastfetch import degrees, read_sensors
 
 IS_MAC = sys.platform == "darwin"
 IS_TTY = sys.stdout.isatty()
@@ -288,16 +289,11 @@ def read_gpu() -> dict:
 
 
 def read_mac_gpu() -> dict:
-    """Apple Silicon has no public sensor tool, but fastfetch reads the SMC without root."""
-    found: dict = {}
-    out = run(["fastfetch", "-c", "none", "-s", "cpu:gpu", "--cpu-temp", "--gpu-temp", "--gpu-driver-specific", "--format", "json"])
-    for item in json.loads(out or "[]"):
-        result = item.get("result")
-        if item.get("type") == "CPU" and isinstance(result, dict):
-            found["cpu_temp"] = result.get("temperature")
-        elif item.get("type") == "GPU" and result:
-            found |= {"name": result[0].get("name"), "load": result[0].get("coreUsage"), "temp": result[0].get("temperature")}
-    return found
+    sensors = read_sensors(5)
+    if not sensors:
+        return {}
+    gpu = sensors.get("gpu", {})
+    return {"cpu_temp": degrees(sensors.get("cpu")), "name": gpu.get("name"), "load": gpu.get("coreUsage"), "temp": degrees(gpu)}
 
 
 def read_processes() -> list[tuple[str, int, float, float]]:
@@ -322,7 +318,7 @@ def mounts(network: bool) -> list[tuple[str, str]]:
     if IS_MAC:
         if network:
             return []
-        external = [p.mountpoint for p in psutil.disk_partitions() if p.mountpoint.startswith("/Volumes/")]
+        external = [p.mountpoint for p in psutil.disk_partitions() if p.mountpoint.startswith("/Volumes/") and p.mountpoint != "/Volumes/Recovery"]
         return [(t("Sistema", "System"), "/System/Volumes/Data")] + [(Path(m).name, m) for m in external]
     found, seen = [], set()
     for p in sorted(psutil.disk_partitions(all=True), key=lambda p: len(p.mountpoint)):
@@ -411,7 +407,8 @@ class Monitor:
             freq = psutil.cpu_freq()
         except (OSError, RuntimeError, NotImplementedError):
             freq = None
-        self.mhz = freq.current if freq else 0
+        # On Apple Silicon it isn't known: psutil gives a few MHz.
+        self.mhz = freq.current if freq and freq.current >= 100 else 0
         self.load = os.getloadavg()[0]
         self.mem = psutil.virtual_memory()
         self.swap = psutil.swap_memory()

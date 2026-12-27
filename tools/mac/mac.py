@@ -15,6 +15,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+from fastfetch import degrees, read_sensors
 from tui import Message, Terminal, fmt_duration, last_line, run, ssh_open, ssh_options
 
 # Injected by tools/lib at build time.
@@ -56,24 +57,10 @@ def read_lid() -> bool:
     return bool(re.search(r'"AppleClamshellState" = Yes', run(["ioreg", "-r", "-k", "AppleClamshellState", "-d", "1"])[1]))
 
 
-def parse_cpu(text: str) -> float | None:
-    try:
-        for item in json.loads(text or "[]"):
-            result = item.get("result")
-            if item.get("type") == "CPU" and isinstance(result, dict):
-                temp = result.get("temperature")
-                # Missing sensors read as 0 or as impossible values.
-                return float(temp) if temp and 0 < temp < 150 else None
-    except (ValueError, AttributeError, TypeError):
-        pass
-    return None
-
-
 def read_all(root: bool = False) -> Readings:
     r = Readings(lid_closed=read_lid())
-    r.cpu = parse_cpu(run(["fastfetch", "-c", "none", "-s", "cpu", "--cpu-temp", "--format", "json"])[1])
-    m = re.search(r'"Temperature" = (\d+)', run(["ioreg", "-r", "-n", "AppleSmartBattery", "-d", "1"])[1])
-    r.battery_temp = int(m.group(1)) / 100 if m else None
+    sensors = read_sensors()
+    r.cpu, r.battery_temp = degrees(sensors.get("cpu")), degrees(sensors.get("battery"))
     batt = run(["pmset", "-g", "batt"])[1]
     m = re.search(r"(\d+)%", batt)
     r.battery = int(m.group(1)) if m else None
