@@ -3,6 +3,7 @@
 { pkgs, pkgsUnstable, lib, ... }: {
   imports = [
     ./dotfiles-cli.nix
+    ./status.nix
     ./shell.nix
     ./starship.nix
     ./fastfetch.nix
