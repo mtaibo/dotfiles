@@ -6,6 +6,7 @@ import os
 import platform
 import re
 import shlex
+import shutil
 import signal
 import subprocess
 import sys
@@ -15,7 +16,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-from tui import Message, Terminal, last_line, run, ssh_open, ssh_options
+from tui import Message, Terminal, card, fit, last_line, paint, run, ssh_open, ssh_options, width
 
 IS_MAC = sys.platform == "darwin"
 # Injected by modules/common/cli.nix at build time.
@@ -179,10 +180,14 @@ def remote(args: list[str]) -> int:
         found = sessions()
         print("Claude no responde" if found is None else catch_all(found))
         return 0
-    if len(args) == 2 and args[0] == "open" and REF.fullmatch(args[1]):
-        error = enter(Session(args[1], "", "tmux" if args[1].startswith(PREFIX) else "background", args[1]))
-        return 1 if error else 0
-    print("usage: crc-remote list | catch | open <session>", file=sys.stderr)
+    if len(args) == 2 and args[0] in ("open", "close") and REF.fullmatch(args[1]):
+        s = Session(args[1], "", "tmux" if args[1].startswith(PREFIX) else "background", args[1])
+        if args[0] == "open":
+            return 1 if enter(s) else 0
+        said = close(s)
+        print(said)
+        return 0 if said.endswith(": cerrada") else 1
+    print("usage: crc-remote list | catch | open <session> | close <session>", file=sys.stderr)
     return 2
 
 
@@ -340,15 +345,43 @@ def catch_all(found: list[Session]) -> str:
     return " · ".join([*parts, awake] if awake else parts)
 
 
+def forget(sids: set[str]) -> None:
+    """Takes closed sessions off Claude's background list, or they'd be picked up again. `claude --resume` keeps them."""
+    time.sleep(1)  # until Claude notices they're gone
+    for s in sessions() or []:
+        if s.where == "background" and s.sid in sids:
+            run(["claude", "rm", s.ref], 30, ENV)
+
+
 def close_all() -> str:
     names = sorted(set(tmux_panes().values()))
+    gone = {s.sid for s in sessions() or [] if s.where == "tmux" and s.sid}
     for name in names:
         tmux("kill-session", "-t", f"={name}")
+    if gone:
+        forget(gone)
     if IS_MAC:
         run(["mac", "crc", "off"])
     if not names:
         return "No hay sesiones abiertas en tmux"
     return "1 sesión cerrada" if len(names) == 1 else f"{len(names)} sesiones cerradas"
+
+
+def close(s: Session) -> str:
+    """Closes one session, wherever it is; its conversation is kept. Returns what to tell."""
+    if s.device != HERE:
+        device = next(d for d in OTHERS if d.key == s.device)
+        code, out, err = run(["ssh", *ssh_options(), device.host, f"{device.program} close {s.ref}"], 60)
+    elif s.where == "tmux":
+        gone = {x.sid for x in sessions() or [] if x.ref == s.ref}
+        code, out, err = tmux("kill-session", "-t", f"={s.ref}")
+        if code == 0:
+            forget(gone)
+        release()
+    else:
+        run(["claude", "stop", s.ref], 30, ENV)
+        code, out, err = run(["claude", "rm", s.ref], 30, ENV)
+    return f"{s.name}: cerrada" if code == 0 else f"{s.name}: {clean(last_line(err) or last_line(out) or 'no se pudo cerrar')}"
 
 
 def enter(s: Session) -> str:
@@ -368,12 +401,17 @@ def enter(s: Session) -> str:
 
 # ── Menu ────────────────────────────────────────────────────────────────────
 
+CLAUDE = "38;2;217;119;87"
+SELECTED = "\x1b[48;5;237m"
+
+
 class State:
     def __init__(self) -> None:
         self.mine: list[Session] | None = None
         self.theirs: list[Session] = []
         self.wrong: dict[str, str] = {d.key: "conectando…" for d in OTHERS}
         self.failed = False
+        self.chosen: Session | None = None
         self.busy = ""
         self.message = Message()
         self.wakeup = threading.Event()
@@ -416,10 +454,100 @@ def short(path: str) -> str:
     return "~" + path[len(home):] if path == home or path.startswith(home + "/") else path
 
 
-def describe(s: Session) -> str:
-    state = {"tmux": "en tmux", "background": "en segundo plano" if s.pid else "parada", "terminal": "en una terminal"}[s.where]
-    parts = [s.name, short(s.cwd), state, "trabajando" if s.busy else ""]
-    return " · ".join(p for p in parts if p)
+def state_of(s: Session) -> tuple[str, str]:
+    """(what it's doing, its colour)"""
+    if s.busy:
+        return "● trabajando", "32"
+    if s.where == "background":
+        return ("● segundo plano", "33") if s.pid else ("○ parada", "33")
+    return "○ en terminal" if s.where == "terminal" else "○ en espera", "90"
+
+
+def same(a: Session | None, b: Session) -> bool:
+    return a is not None and (a.device, a.ref, a.sid) == (b.device, b.ref, b.sid)
+
+
+def rows_of(found: list[Session], numbers: dict[int, str], chosen: Session | None, w: int) -> list[str]:
+    """One aligned row per session: number, name, folder and state; the chosen one stands out."""
+    state_w = max(width(state_of(s)[0]) for s in found)
+    # Nothing to press here, no column for the numbers.
+    number_w = 5 if any(id(s) in numbers for s in found) else 0
+    room = w - number_w - state_w - 2
+    name_w = min(max(width(s.name) for s in found), room)
+    path_w = room - name_w - 2
+    out = []
+    for s in found:
+        state, colour = state_of(s)
+        number = numbers.get(id(s), "")
+        name = fit(s.name, name_w)
+        path = fit(short(s.cwd), path_w) if path_w >= 8 else " " * (room - name_w - 2)
+        on = same(chosen, s)
+        mark = paint("1;35", fit(f"{'❯' if on else ' '} {number}", number_w)) if number_w else ""
+        name = paint("1", name) if on else paint("90", name) if s.where == "terminal" else name
+        row = f"{mark}{name}  {paint('37' if on else '90', path)}  {paint(colour, fit(state, state_w))}"
+        out.append(SELECTED + row.replace("\x1b[0m", "\x1b[0m" + SELECTED) + "\x1b[0m" if on else row)
+    return out
+
+
+def view(st: "State", cols: int) -> tuple[list[tuple[str, str]], list[Session], list[Session]]:
+    """The menu's lines, the sessions that can be chosen (the first nine by number too) and the ones to pick up."""
+    w = max(30, min(cols - 2, 76))
+    found = st.found
+    reachable = [s for s in found if s.where != "terminal" and (s.device == HERE or not ON_PI)]
+    pending = [s for s in waiting(found) if s.device == HERE or not ON_PI]
+    numbers = {id(s): str(i + 1) for i, s in enumerate(reachable[:9])}
+    numbers |= {id(s): "" for s in reachable[9:]}
+    chosen = next((s for s in reachable if same(st.chosen, s)), reachable[0] if reachable else None)
+    st.chosen = chosen
+
+    working = sum(s.busy for s in found)
+    count = f"{len(found)} {'sesión' if len(found) == 1 else 'sesiones'}" if found else ""
+    count = " · ".join(p for p in (count, f"{working} trabajando" if working else "") if p)
+    title = f"{paint(CLAUDE, '✻')} {paint('1', 'CRC')}  {paint('90', 'sesiones de Claude')}"
+    if width(title) + width(count) + 4 > w:
+        count = str(len(found) or "")
+    lines = [f" {title}{' ' * max(1, w - 2 - width(title) - width(count))}{paint('90', count)} ", ""]
+
+    quiet = []
+    for key in [HERE, *(d.key for d in OTHERS)]:
+        name, theirs = NAMES.get(key, key), [s for s in found if s.device == key]
+        if key == HERE:
+            wrong = "Claude no responde" if st.failed else "buscando…" if st.mine is None else ""
+        else:
+            wrong = st.wrong.get(key, "")
+        if theirs:
+            lines += [*card(name, wrong or ("este equipo" if key == HERE else ""), rows_of(theirs, numbers, chosen, w - 4), w), ""]
+        else:
+            quiet.append((name, wrong or "sin sesiones", "33" if "update" in wrong or "responde" in wrong else "90"))
+    size = max((width(name) for name, _, _ in quiet), default=0)
+    lines += [f"  {paint('90', '○')} {fit(name, size)}  {paint(colour, text)}" for name, text, colour in quiet]
+    if any(s.where == "terminal" for s in found):
+        lines += ["", "  " + paint("90", fit("Escribe /bg dentro de las que están en una terminal", w - 4).rstrip())]
+    elif ON_PI and any(s.device != HERE for s in found):
+        lines += ["", "  " + paint("90", fit("Ábrelas desde su equipo: aquí solo se ven", w - 4).rstrip())]
+    lines.append("")
+
+    if st.busy:
+        lines.append("  " + paint("33", st.busy))
+    else:
+        keys = [("↑↓", "elegir"), ("enter", "abrir"), ("x", "cerrar")] if chosen else []
+        if pending:
+            keys.append(("r", f"recoger {len(pending)}"))
+        keys.append(("n", f"nueva en {os.path.basename(short(os.getcwd())) or '/'}"))
+        if any(s.where == "tmux" and s.device == HERE for s in found):
+            keys.append(("c", "cerrar todas las de aquí"))
+        row = ""
+        for key, label in [*keys, ("q", "salir")]:
+            item = f"{paint('1;35', key)} {fit(label, min(width(label), w - 6))}"
+            if row and width(row) + 3 + width(item) > w - 2:
+                lines.append(row)
+                row = ""
+            row += ("   " if row else "  ") + item
+        lines.append(row)
+    said = st.message.line()[0]
+    lines += ["", "  " + paint("36", fit(said, w - 4).rstrip()) if said else ""]
+    # Same width everywhere, so the menu doesn't move sideways.
+    return [(line + " " * (w - width(line)) if line else "", "raw") for line in lines], reachable, pending
 
 
 def new_session() -> str:
@@ -432,38 +560,12 @@ def new_session() -> str:
 
 
 def menu(st: State) -> Session | None:
-    confirm = 0.0
+    asked, asked_at = "", 0.0
     with Terminal() as term:
         while True:
             found = st.found
-            pending = [s for s in waiting(found) if s.device == HERE or not ON_PI]
+            lines, reachable, pending = view(st, shutil.get_terminal_size().columns)
             in_tmux = any(s.where == "tmux" and s.device == HERE for s in found)
-            reachable: list[Session] = []
-            lines = [("SESIONES DE CLAUDE", "title")]
-            for key in [HERE, *(d.key for d in OTHERS)]:
-                here = [s for s in found if s.device == key]
-                wrong = st.wrong.get(key, "") if key != HERE else "Claude no responde" if st.failed else "buscando…" if st.mine is None else ""
-                title = NAMES.get(key, key) + (" (este equipo)" if key == HERE else "")
-                lines += [("", ""), (title + (f" · {wrong}" if wrong else "" if here else " · ninguna"), "1" if here else "90")]
-                for s in here:
-                    if s.where != "terminal" and len(reachable) < 9 and (key == HERE or not ON_PI):
-                        reachable.append(s)
-                        lines.append((f"[{len(reachable)}] {describe(s)}", "key"))
-                    else:
-                        lines.append((f"    {describe(s)}", "90"))
-            if any(s.where == "terminal" for s in found):
-                lines += [("", ""), ("Para recoger una que está en una terminal, escribe /bg dentro", "90")]
-            lines.append(("", ""))
-            if st.busy:
-                lines.append((st.busy, "33"))
-            else:
-                if pending:
-                    lines.append((f"[r] Recoger las de segundo plano ({len(pending)})", "key"))
-                lines.append((f"[n] Nueva en {short(os.getcwd())}", "key"))
-                if in_tmux:
-                    lines.append(("[c] Cerrar las de tmux de este equipo", "key"))
-                lines.append(("[q] Salir", "key"))
-            lines += [("", ""), st.message.line()]
             term.draw(lines)
             key = term.key()
             if key is None:
@@ -472,18 +574,40 @@ def menu(st: State) -> Session | None:
                 return None
             if st.busy:
                 continue
-            if key.isdigit() and 1 <= int(key) <= len(reachable):
-                return reachable[int(key) - 1]
-            if key == "r" and pending:
+            chosen = st.chosen
+            if key.isdigit() and 1 <= int(key) <= min(9, len(reachable)):
+                st.chosen = reachable[int(key) - 1]
+                return st.chosen
+            # Held down, several arrows arrive together.
+            move = sum(key.count(k) for k in ("\x1b[b", "\x1bob", "j")) - sum(key.count(k) for k in ("\x1b[a", "\x1boa", "k"))
+            if move and chosen:
+                at = next(i for i, s in enumerate(reachable) if same(chosen, s))
+                st.chosen = reachable[max(0, min(len(reachable) - 1, at + move))]
+                continue
+            if key in ("\r", "\n") and chosen:
+                return chosen
+            if key not in ("x", "c"):
+                asked = ""
+            sure = asked == f"{key} {chosen and chosen.ref}" and time.monotonic() - asked_at < 5
+            if key in ("x", "c"):
+                asked, asked_at = "" if sure else f"{key} {chosen and chosen.ref}", time.monotonic()
+            if key == "x" and chosen:
+                together = sum(s.ref == chosen.ref and s.device == chosen.device for s in found)
+                if sure:
+                    st.do("Cerrando…", lambda: close(chosen))
+                elif together > 1:
+                    st.message.say(f"Pulsa x otra vez: comparte tmux con otras {together - 1} y se cierran todas")
+                else:
+                    st.message.say(f"Pulsa x otra vez para {'cortar lo que está haciendo y ' if chosen.busy else ''}cerrar {chosen.name}")
+            elif key == "r" and pending:
                 st.do("Recogiendo…", lambda: catch_everywhere(found))
             elif key == "n":
                 st.do("Abriendo…", new_session)
             elif key == "c" and in_tmux:
-                if time.monotonic() - confirm > 5:
-                    confirm = time.monotonic()
-                    st.message.say("Pulsa c otra vez para cerrarlas (las conversaciones se guardan)")
-                else:
+                if sure:
                     st.do("Cerrando…", close_all)
+                else:
+                    st.message.say("Pulsa c otra vez para cerrarlas todas (las conversaciones se guardan)")
 
 
 def main(argv: list[str]) -> int:

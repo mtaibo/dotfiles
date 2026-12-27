@@ -1,6 +1,7 @@
 """Pieces shared by the menu commands (mac, crc): a centred full-screen menu and quiet subprocesses."""
 
 import os
+import re
 import select
 import shutil
 import subprocess
@@ -8,9 +9,38 @@ import sys
 import termios
 import time
 import tty
+import unicodedata
 
 # (plain text, style): "title", "key" for options written as "[1] …", or an SGR code.
+# "raw" is for text that already carries its colours and fits the screen.
 Line = tuple[str, str]
+
+ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
+
+
+def paint(code: str, text: str) -> str:
+    return f"\x1b[{code}m{text}\x1b[0m"
+
+
+def width(text: str) -> int:
+    return sum(0 if unicodedata.combining(c) else 2 if unicodedata.east_asian_width(c) in "WF" else 1 for c in ANSI_RE.sub("", text))
+
+
+def fit(text: str, size: int) -> str:
+    """Plain text cut or padded to exactly `size` columns."""
+    if width(text) > size:
+        while text and width(text) > size - 1:
+            text = text[:-1]
+        text = text.rstrip() + "…" if size > 0 else ""
+    return text + " " * (size - width(text))
+
+
+def card(title: str, note: str, body: list[str], w: int) -> list[str]:
+    """Rounded box with its title and a grey note on the top edge, like `status`. The body may carry colours."""
+    line = "─" * max(0, w - width(title) - width(note) - (8 if note else 6))
+    top = f"{paint('90', '╭─')} {paint('1', title)} {paint('90', line + (f' {note} ' if note else '') + '─╮')}"
+    rows = [f"{paint('90', '│')} {row}{' ' * (w - 4 - width(row))} {paint('90', '│')}" for row in body]
+    return [top, *rows, paint("90", "╰" + "─" * (w - 2) + "╯")]
 
 
 def run(cmd: list[str], timeout: float = 15, env: dict[str, str] | None = None) -> tuple[int, str, str]:
@@ -56,8 +86,8 @@ def layout(lines: list[Line], cols: int, rows: int) -> str:
     if len(lines) > rows:
         # A phone with its keyboard open: the gaps go first.
         lines = [line for line in lines if line[0]]
-    cut = [(text if len(text) <= cols else text[:max(0, cols - 1)] + "…", style) for text, style in lines][:rows]
-    left = (cols - max((len(text) for text, _ in cut), default=0)) // 2
+    cut = [(text if style == "raw" or len(text) <= cols else text[:max(0, cols - 1)] + "…", style) for text, style in lines][:rows]
+    left = max(0, (cols - max((width(text) for text, _ in cut), default=0)) // 2)
     top = (rows - len(cut)) // 2
     out = ["\x1b[2J"]
     for i, (text, style) in enumerate(cut):
@@ -67,6 +97,8 @@ def layout(lines: list[Line], cols: int, rows: int) -> str:
             out.append(f"\x1b[1m{text}\x1b[0m")
         elif style == "key":
             out.append(f"\x1b[1;35m{text[:3]}\x1b[0m{text[3:]}")
+        elif style == "raw":
+            out.append(text)
         elif text:
             out.append(f"\x1b[{style}m{text}\x1b[0m")
     return "".join(out)
