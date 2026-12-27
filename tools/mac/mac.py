@@ -57,6 +57,12 @@ def read_lid() -> bool:
     return bool(re.search(r'"AppleClamshellState" = Yes', run(["ioreg", "-r", "-k", "AppleClamshellState", "-d", "1"])[1]))
 
 
+def lid_hides_screen() -> bool:
+    """The lid is closed with no other screen in use (macOS says so: closing it would mean sleeping)."""
+    out = run(["ioreg", "-r", "-k", "AppleClamshellState", "-d", "1"])[1]
+    return '"AppleClamshellState" = Yes' in out and '"AppleClamshellCausesSleep" = Yes' in out
+
+
 def read_all(root: bool = False) -> Readings:
     r = Readings(lid_closed=read_lid())
     sensors = read_sensors()
@@ -166,8 +172,25 @@ class Guard:
         return hot if clock - self.hot_since >= HEAT_SECONDS else ""
 
 
+def watch_lid(seconds: float, dark: bool) -> bool:
+    """Waits, turning the screen off when the lid is closed: with sleep disabled macOS leaves it on.
+    Once each time, so whoever turns it on from outside keeps it. Returns whether it did."""
+    end = time.monotonic() + seconds
+    while (left := end - time.monotonic()) > 0:
+        if not read_state():
+            time.sleep(min(left, 5))
+            dark = False
+            continue
+        closed = lid_hides_screen()
+        if closed and not dark:
+            closed = run(["pmset", "displaysleepnow"])[0] == 0
+        dark = closed
+        time.sleep(min(left, 2))
+    return dark
+
+
 def guard() -> int:
-    judge, last, retries = Guard(), read_json(REPORT), 0
+    judge, last, retries, dark = Guard(), read_json(REPORT), 0, False
     while True:
         started = time.time()
         try:
@@ -194,7 +217,7 @@ def guard() -> int:
             tmp.replace(REPORT)
         except Exception as e:  # it must outlive any bad reading
             print(f"{time.strftime('%F %T')} {type(e).__name__}: {e}", flush=True)
-        time.sleep(TICK)
+        dark = watch_lid(TICK, dark)
         if time.time() - started > TICK * 3:
             retries = 0  # it did sleep, and it's awake again because someone wants it to be
 
