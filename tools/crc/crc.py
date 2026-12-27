@@ -95,8 +95,18 @@ def tmux_panes() -> dict[int, str]:
 CONFIG = Path(ENV.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
 
 
+def has_messages(file: Path) -> bool:
+    """/bg leaves a file under the new id with only notes about the session: Claude can't resume that."""
+    try:
+        with file.open(errors="replace") as lines:
+            return any('"type":"user"' in line or '"type":"assistant"' in line for line in lines)
+    except OSError:
+        return False
+
+
 def transcript(sid: str) -> Path | None:
-    return max((CONFIG / "projects").glob(f"*/{sid}.jsonl"), key=lambda f: f.stat().st_mtime, default=None) if sid else None
+    files = [f for f in (CONFIG / "projects").glob(f"*/{sid}.jsonl") if has_messages(f)] if sid else []
+    return max(files, key=lambda f: f.stat().st_mtime, default=None)
 
 
 def job_of(ref: str) -> dict:
