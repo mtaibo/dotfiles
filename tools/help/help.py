@@ -32,8 +32,8 @@ TOOLS = [
         [
             ("desktop", "abre el menú"),
             ("desktop on [miguel|pablo]", "lo enciende en modo remoto con esa sesión"),
-            ("desktop off", "lo apaga"),
-            ("desktop status", "abre su monitor en vivo"),
+            ("desktop off", "lo apaga; si alguien está jugando, avisa antes"),
+            ("desktop status", "abre su monitor en vivo, con quién lo usa y qué hace"),
             ("desktop change [local|remoto]", "cambia de modo sin reiniciar (solo en el sobremesa)"),
         ],
         ["En modo remoto se apaga solo tras 30 min sin que nadie lo use."],

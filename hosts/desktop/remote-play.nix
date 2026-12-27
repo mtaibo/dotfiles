@@ -165,6 +165,7 @@ let
         { peer = $4; port = peer; sub(/.*:/, "", port); sub(/:[^:]*$/, "", peer); gsub(/[][]/, "", peer) }
         peer != pi && !(peer == c[1] && port == c[2]) { n++ }
         END { print n + 0 }')"
+    echo "activity=$(PATH=/run/current-system/sw/bin /etc/profiles/per-user/migueltaibo/bin/status --activity 2>/dev/null)"
     pgrep -x '\.claude-wrapped|claude' >/dev/null && echo claude=1
     echo "moonlight=$(ss -Hltn 'sport = :47989' | awk 'END { print (NR > 0) }')"
     [ "$(systemctl --user is-active gta6 2>/dev/null)" = active ] && echo game=1

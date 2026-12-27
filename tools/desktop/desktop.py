@@ -1,6 +1,7 @@
 """desktop: turns the NixOS desktop on and off and switches its mode, with a small menu."""
 
 import getpass
+import json
 import os
 import select
 import shlex
@@ -15,6 +16,7 @@ import time
 import tty
 from pathlib import Path
 
+from activity import Use
 from cli import Spinner, accent, bold, dim, green, warn
 from tui import fmt_duration, last_line, run
 
@@ -25,7 +27,7 @@ ON_PI, ON_DESKTOP = WHERE == "pi", WHERE == "desktop"
 HOST = "100.72.243.69"
 SSH_PORT, SUNSHINE_PORT = 22, 47989
 WAKE_LIMIT, SESSION_LIMIT, OFF_LIMIT = 180, 40, 90
-USAGE = "uso: desktop [on [miguel|pablo] | off | status | change [local|remoto]]"
+USAGE = "uso: desktop [on [miguel|pablo] | off [-y] | status | change [local|remoto]]"
 USERS = {"miguel": "Miguel", "migueltaibo": "Miguel", "pablo": "Pablo", "pablotaibo": "Pablo"}
 
 MODES = {"local": "local", "normal": "local", "remoto": "remote", "remote": "remote", "ssh": "remote"}
@@ -113,7 +115,7 @@ def mode_text(info: dict[str, str]) -> str:
 
 def uses(info: dict[str, str]) -> list[str]:
     out = []
-    if info.get("game") == "1":
+    if info.get("game") == "1" and "activity" not in info:
         out.append("GTA VI")
     if info.get("stream") == "1":
         out.append("Moonlight")
@@ -125,6 +127,29 @@ def uses(info: dict[str, str]) -> list[str]:
     return out
 
 
+def activity(info: dict[str, str]) -> list[Use]:
+    """Who is on the desktop and what they're doing; empty if it's outdated."""
+    try:
+        return [Use(**use) for use in json.loads(info.get("activity") or "[]")]
+    except (ValueError, TypeError):
+        return []
+
+
+def doing(use: Use) -> str:
+    """"Pablo está jugando a GTA VI" and the like."""
+    if use.game:
+        return f"{use.name} está jugando a {use.game}"
+    if not use.active:
+        return f"{use.name} tiene la sesión en segundo plano"
+    return f"{use.name} tiene la sesión {'bloqueada' if use.locked else 'abierta'}"
+
+
+def in_the_way(info: dict[str, str]) -> list[str]:
+    """What turning it off would cut: any game, and the other person's session."""
+    me = getpass.getuser() if ON_DESKTOP else "migueltaibo"
+    return [doing(use) for use in activity(info) if use.game or (use.session and use.user != me)]
+
+
 def details(info: dict[str, str]) -> list[str]:
     if not info:
         return []
@@ -132,9 +157,20 @@ def details(info: dict[str, str]) -> list[str]:
     if info.get("uptime", "").isdigit():
         out.append(f"Encendido desde hace {fmt_duration(int(info['uptime']))}")
     user = info.get("user", "")
-    out.append(f"Sesión: {USERS[user]}" if user in USERS else "En la pantalla de inicio de sesión")
+    people = activity(info)
+    if user not in USERS:
+        out.append("En la pantalla de inicio de sesión")
+    elif not people:
+        out.append(f"Sesión: {USERS[user]}")
+    for use in people:
+        out.append(doing(use) + (f" desde hace {fmt_duration(use.seconds)}" if use.game else ""))
+        if use.programs:
+            out.append(f"  con {', '.join(use.programs)}")
     using = uses(info)
-    out.append(f"En uso: {', '.join(using)}" if using else "Nadie lo está usando")
+    if using:
+        out.append(f"En uso: {', '.join(using)}")
+    elif not people:
+        out.append("Nadie lo está usando")
     return out
 
 
@@ -176,6 +212,10 @@ def fail(text: str) -> int:
 
 def hint(text: str) -> None:
     print(f"\n  {accent('›')} {text}\n")
+
+
+def confirm(question: str) -> bool:
+    return input(f"\n  {question} {dim('[s/N]')} ").strip().lower() in ("s", "si", "sí", "y", "yes")
 
 
 def boot_seconds() -> float:
@@ -232,12 +272,22 @@ def cmd_on(user: str) -> int:
     return 0
 
 
-def cmd_off() -> int:
+def cmd_off(sure: bool = False) -> int:
     header("apagar")
     if not is_on():
         ok("Ya está apagado (o sin conexión)")
         print()
         return 0
+    cut = [] if sure else in_the_way(read_info())
+    if cut:
+        for line in cut:
+            print(f"  {warn('!')} {line}")
+        if not sys.stdin.isatty():
+            return fail("No se apaga: añade -y para apagarlo igualmente")
+        if not confirm("¿Apagarlo igualmente?"):
+            print()
+            return 1
+        print()
     step = Spinner("Apagando").start()
     error = power_off()
     if error:
@@ -336,7 +386,7 @@ def cmd_change(target: str, sure: bool) -> int:
             print(f"  {warn('!')} {line}")
         if not sys.stdin.isatty():
             return fail("Añade -y para confirmarlo")
-        if input(f"\n  ¿Seguir? {dim('[s/N]')} ").strip().lower() not in ("s", "si", "sí", "y", "yes"):
+        if not confirm("¿Seguir?"):
             print()
             return 1
         print()
@@ -510,7 +560,8 @@ def menu(st: State) -> str:
                 st.start("off")
             elif action == "off":
                 confirm_at = now
-                st.say("Pulsa 1 otra vez para apagar")
+                cut = in_the_way(st.info)
+                st.say(f"{cut[0]}: pulsa 1 otra vez para apagar" if cut else "Pulsa 1 otra vez para apagar")
             elif action == "moonlight":
                 st.say(moonlight(st))
     finally:
@@ -543,8 +594,8 @@ def main(argv: list[str]) -> int:
         return 0
     if argv[0] == "on" and len(argv) <= 2 and (len(argv) == 1 or argv[1] in USERS):
         return cmd_on(argv[1] if len(argv) == 2 else "miguel")
-    if argv == ["off"]:
-        return cmd_off()
+    if argv in (["off"], ["off", "-y"]):
+        return cmd_off(len(argv) == 2)
     if argv == ["status"]:
         return cmd_status()
     if argv[0] == "change":
