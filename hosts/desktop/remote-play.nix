@@ -91,7 +91,7 @@ let
     fi
   '';
 
-  # `desktop-control info|status|off`: what the `desktop` command (modules/home/desktop-cli.nix)
+  # `desktop-control info|status|sessions|off`: what the `desktop` command (modules/home/desktop-cli.nix)
   # asks this computer. As the Pi's forced SSH command, it's all its key can do.
   control = pkgs.writeShellScriptBin "desktop-control" ''
     PATH=${lib.makeBinPath [ pkgs.coreutils pkgs.gawk pkgs.iproute2 pkgs.procps config.systemd.package ]}
@@ -100,8 +100,11 @@ let
       # The live monitor (modules/home/status.nix); it needs a terminal.
       status | */bin/desktop-control\ status)
         PATH=/run/current-system/sw/bin exec /etc/profiles/per-user/migueltaibo/bin/status ;;
+      # Claude's sessions, only to list them in the Pi's `crc`.
+      sessions)
+        PATH=/run/current-system/sw/bin exec /etc/profiles/per-user/migueltaibo/bin/crc-remote list ;;
       info | "desktop-control info" | */bin/desktop-control\ info) ;;
-      *) echo "usage: desktop-control info|status|off" >&2; exit 2 ;;
+      *) echo "usage: desktop-control info|status|sessions|off" >&2; exit 2 ;;
     esac
     echo "mode=$(cat ${machine}/mode 2>/dev/null || { [ -e ${run}/user ] && echo "remote $(cat ${run}/user)"; } || echo local)"
     echo "uptime=$(cut -d. -f1 /proc/uptime)"
@@ -180,8 +183,8 @@ in {
   };
   networking.firewall.interfaces.tailscale0.allowedTCPPorts = [ 22 ];
   users.users.migueltaibo.openssh.authorizedKeys.keyFiles = [ ../../assets/ssh/authorized_keys ];
-  # The Pi may only ask for the state, watch the monitor (hence the pty) and shut it
-  # down, never open a shell.
+  # The Pi may only ask for the state and Claude's sessions, watch the monitor (hence
+  # the pty) and shut it down, never open a shell.
   users.users.migueltaibo.openssh.authorizedKeys.keys = [
     ''from="${piAddress}",restrict,pty,command="${control}/bin/desktop-control" ${piKey} tphome''
   ];

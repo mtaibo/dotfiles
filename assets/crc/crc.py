@@ -1,7 +1,9 @@
-"""crc: Claude sessions that keep running with the terminal closed, in tmux and reachable from the phone."""
+"""crc: Claude sessions that keep running with the terminal closed, in tmux and reachable from the phone,
+on this computer and on the others."""
 
 import json
 import os
+import platform
 import re
 import shlex
 import signal
@@ -9,23 +11,52 @@ import subprocess
 import sys
 import threading
 import time
-from dataclasses import dataclass
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import asdict, dataclass
 from pathlib import Path
 
-from tui import Message, Terminal, last_line, run
+from tui import Message, Terminal, last_line, run, ssh_open, ssh_options
 
 IS_MAC = sys.platform == "darwin"
+# Injected by modules/common/cli.nix at build time.
+ON_PI = "@onPi@" == "1"
 PREFIX = "crc-"
 USAGE = """uso: crc [start [opciones] | catch | close]
 
-  (nada)   abre el menú
+  (nada)   abre el menú, con las sesiones de todos los equipos
   start    nueva sesión en esta carpeta, para seguirla desde el móvil
-  catch    recoge las sesiones que dejaste con /bg y las pasa a tmux
-  close    cierra todas las de tmux (también crc --close)"""
+  catch    recoge en todos los equipos las sesiones que dejaste con /bg y las pasa a tmux
+  close    cierra todas las de tmux de este equipo (también crc --close)"""
 
-if IS_MAC:
-    # Over SSH there may be almost no PATH.
-    os.environ["PATH"] = f"/etc/profiles/per-user/migueltaibo/bin:/run/current-system/sw/bin:/usr/bin:/bin:/usr/sbin:/sbin:{os.environ.get('PATH', '')}"
+NAMES = {"desktop": "Sobremesa", "macbook": "Mac", "tphome": "Raspberry"}
+HERE = "macbook" if IS_MAC else "tphome" if ON_PI else platform.node().split(".")[0]
+_USER_BIN = "/etc/profiles/per-user/migueltaibo/bin"
+
+
+@dataclass
+class Device:
+    key: str
+    address: str
+    program: str
+
+    @property
+    def name(self) -> str:
+        return NAMES[self.key]
+
+    @property
+    def host(self) -> str:
+        return f"migueltaibo@{self.address}"
+
+
+# Over Tailscale. The Pi's key can only list what the others have, not open or move it.
+OTHERS = [d for d in (
+    Device("desktop", "100.72.243.69", f"{_USER_BIN}/crc-remote"),
+    Device("macbook", "100.102.130.49", f"{_USER_BIN}/crc-remote"),
+    Device("tphome", "100.117.91.125", "/home/migueltaibo/.nix-profile/bin/crc-remote"),
+) if d.key != HERE]
+
+# Over SSH there may be almost no PATH.
+os.environ["PATH"] = ":".join([os.environ.get("PATH", ""), _USER_BIN, os.path.expanduser("~/.nix-profile/bin"), "/run/current-system/sw/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"])
 
 # Started from inside Claude Code, its variables would make the new session think it's a child.
 ENV = {k: v for k, v in os.environ.items() if not k.startswith("CLAUDE") or k == "CLAUDE_CONFIG_DIR"}
@@ -44,6 +75,7 @@ class Session:
     sid: str = ""
     pid: int = 0
     busy: bool = False
+    device: str = HERE
 
 
 def parents() -> dict[int, int]:
@@ -103,6 +135,74 @@ def sessions() -> list[Session] | None:
         if d.get("kind") == "background" and d.get("id") and d.get("sessionId") not in open_ids and (d.get("pid") or recent(d.get("sessionId", ""))):
             found.append(Session(d.get("name") or "Sin nombre", d.get("cwd", ""), "background", d["id"], d.get("sessionId", ""), d.get("pid") or 0, d.get("status") == "busy"))
     return sorted(found, key=lambda s: ("tmux", "background", "terminal").index(s.where))
+
+
+# ── The other computers ─────────────────────────────────────────────────────
+
+def clean(text: object) -> str:
+    return "".join(c for c in str(text) if c.isprintable())
+
+
+def ask(device: Device) -> tuple[list[Session], str]:
+    """The sessions of another computer, and what's wrong with it, if anything."""
+    code, out, _ = run(["ssh", *ssh_options(), device.host, "sessions" if ON_PI else f"{device.program} list"], 40)
+    if code == 255:
+        return [], "sin conexión"
+    try:
+        listed = json.loads(out) if code == 0 else None
+    except ValueError:
+        listed = None
+    if not isinstance(listed, list):
+        return [], "Claude no responde" if code == 3 else "haz update ahí"
+    found = []
+    for d in listed:
+        ref = clean(d.get("ref", ""))
+        if REF.fullmatch(ref) or d.get("where") == "terminal":
+            found.append(Session(clean(d.get("name", "")), clean(d.get("cwd", "")), clean(d.get("where", "")), ref, pid=int(d.get("pid") or 0), busy=d.get("busy") is True, device=device.key))
+    return found, ""
+
+
+REF = re.compile(r"[\w-]+")
+
+
+def remote(args: list[str]) -> int:
+    """`crc-remote`: what the other computers ask of this one."""
+    if args == ["list"]:
+        found = sessions()
+        if found is None:
+            return 3
+        home = os.path.expanduser("~")
+        # Homes differ between macOS and Linux.
+        print(json.dumps([{**asdict(s), "cwd": "~" + s.cwd[len(home):] if (s.cwd + "/").startswith(home + "/") else s.cwd} for s in found]))
+        return 0
+    if args == ["catch"]:
+        found = sessions()
+        print("Claude no responde" if found is None else catch_all(found))
+        return 0
+    if len(args) == 2 and args[0] == "open" and REF.fullmatch(args[1]):
+        error = enter(Session(args[1], "", "tmux" if args[1].startswith(PREFIX) else "background", args[1]))
+        return 1 if error else 0
+    print("usage: crc-remote list | catch | open <session>", file=sys.stderr)
+    return 2
+
+
+def catch_everywhere(found: list[Session]) -> str:
+    """Moves the background sessions of every computer to tmux. Returns what to tell."""
+    said = []
+    mine = [s for s in found if s.device == HERE]
+    if any(s.where == "background" for s in mine):
+        said.append(catch_all(mine))
+    for device in OTHERS:
+        if any(s.device == device.key and s.where == "background" for s in found) and not ON_PI:
+            code, out, err = run(["ssh", *ssh_options(), device.host, f"{device.program} catch"], 180)
+            said.append(f"{device.name}: {clean(last_line(out) or last_line(err) or 'no responde')}")
+    return " · ".join(said) or "No hay sesiones en segundo plano: escribe /bg en la que quieras dejar"
+
+
+def ask_all() -> tuple[list[Session], dict[str, str]]:
+    with ThreadPoolExecutor(len(OTHERS)) as pool:
+        answers = list(pool.map(ask, OTHERS))
+    return [s for found, _ in answers for s in found], {d.key: wrong for d, (_, wrong) in zip(OTHERS, answers)}
 
 
 # ── The Mac with the lid closed (assets/mac/mac.py) ─────────────────────────
@@ -253,6 +353,12 @@ def close_all() -> str:
 
 def enter(s: Session) -> str:
     """Opens a session in this terminal until it's left. Returns the error, if any."""
+    if s.device != HERE:
+        device = next(d for d in OTHERS if d.key == s.device)
+        code, cut = ssh_open(device.host, f"{device.program} open {s.ref}")
+        if cut:
+            return f"Se ha cortado la conexión con {device.name}"
+        return "" if code == 0 else f"No se pudo abrir {s.name} en {device.name}"
     if s.where == "background":
         cmd = ["claude", "attach", s.ref]
     else:
@@ -264,7 +370,9 @@ def enter(s: Session) -> str:
 
 class State:
     def __init__(self) -> None:
-        self.found: list[Session] | None = None
+        self.mine: list[Session] | None = None
+        self.theirs: list[Session] = []
+        self.wrong: dict[str, str] = {d.key: "conectando…" for d in OTHERS}
         self.failed = False
         self.busy = ""
         self.message = Message()
@@ -274,9 +382,18 @@ class State:
         while True:
             found = sessions()
             self.failed = found is None
-            self.found = found if found is not None else self.found
+            self.mine = found if found is not None else self.mine
             self.wakeup.wait(5)
             self.wakeup.clear()
+
+    def poll_others(self) -> None:
+        while True:
+            self.theirs, self.wrong = ask_all()
+            time.sleep(8)
+
+    @property
+    def found(self) -> list[Session]:
+        return (self.mine or []) + self.theirs
 
     def do(self, label: str, job) -> None:
         self.busy = label
@@ -286,7 +403,8 @@ class State:
                 text = job()
             except Exception as e:
                 text = f"No se pudo: {e}"
-            self.found = sessions() or self.found
+            self.mine = sessions() or self.mine
+            self.theirs, self.wrong = ask_all()
             self.message.say(text)
             self.busy = ""
 
@@ -317,26 +435,33 @@ def menu(st: State) -> Session | None:
     confirm = 0.0
     with Terminal() as term:
         while True:
-            found = st.found or []
-            reachable = [s for s in found if s.where != "terminal"][:9]
-            lines = [("SESIONES DE CLAUDE", "title"), ("", "")]
-            if st.found is None:
-                lines.append(("Claude no responde" if st.failed else "Buscando sesiones…", "90"))
-            elif not found:
-                lines.append(("No hay ninguna abierta", "90"))
-            lines += [(f"[{i + 1}] {describe(s)}", "key") for i, s in enumerate(reachable)]
-            lines += [(f"    {describe(s)}", "90") for s in found if s.where == "terminal"]
+            found = st.found
+            pending = [s for s in waiting(found) if s.device == HERE or not ON_PI]
+            in_tmux = any(s.where == "tmux" and s.device == HERE for s in found)
+            reachable: list[Session] = []
+            lines = [("SESIONES DE CLAUDE", "title")]
+            for key in [HERE, *(d.key for d in OTHERS)]:
+                here = [s for s in found if s.device == key]
+                wrong = st.wrong.get(key, "") if key != HERE else "Claude no responde" if st.failed else "buscando…" if st.mine is None else ""
+                title = NAMES.get(key, key) + (" (este equipo)" if key == HERE else "")
+                lines += [("", ""), (title + (f" · {wrong}" if wrong else "" if here else " · ninguna"), "1" if here else "90")]
+                for s in here:
+                    if s.where != "terminal" and len(reachable) < 9 and (key == HERE or not ON_PI):
+                        reachable.append(s)
+                        lines.append((f"[{len(reachable)}] {describe(s)}", "key"))
+                    else:
+                        lines.append((f"    {describe(s)}", "90"))
             if any(s.where == "terminal" for s in found):
-                lines.append(("    Escribe /bg dentro de una de estas para poder recogerla", "90"))
+                lines += [("", ""), ("Para recoger una que está en una terminal, escribe /bg dentro", "90")]
             lines.append(("", ""))
             if st.busy:
                 lines.append((st.busy, "33"))
             else:
-                if waiting(found):
-                    lines.append((f"[r] Recoger las de segundo plano ({len(waiting(found))})", "key"))
+                if pending:
+                    lines.append((f"[r] Recoger las de segundo plano ({len(pending)})", "key"))
                 lines.append((f"[n] Nueva en {short(os.getcwd())}", "key"))
-                if any(s.where == "tmux" for s in found):
-                    lines.append(("[c] Cerrar todas las de tmux", "key"))
+                if in_tmux:
+                    lines.append(("[c] Cerrar las de tmux de este equipo", "key"))
                 lines.append(("[q] Salir", "key"))
             lines += [("", ""), st.message.line()]
             term.draw(lines)
@@ -349,11 +474,11 @@ def menu(st: State) -> Session | None:
                 continue
             if key.isdigit() and 1 <= int(key) <= len(reachable):
                 return reachable[int(key) - 1]
-            if key == "r" and waiting(found):
-                st.do("Recogiendo…", lambda: catch_all(found))
+            if key == "r" and pending:
+                st.do("Recogiendo…", lambda: catch_everywhere(found))
             elif key == "n":
                 st.do("Abriendo…", new_session)
-            elif key == "c" and any(s.where == "tmux" for s in found):
+            elif key == "c" and in_tmux:
                 if time.monotonic() - confirm > 5:
                     confirm = time.monotonic()
                     st.message.say("Pulsa c otra vez para cerrarlas (las conversaciones se guardan)")
@@ -368,6 +493,7 @@ def main(argv: list[str]) -> int:
         signal.signal(signal.SIGHUP, lambda *_: sys.exit(129))
         st = State()
         threading.Thread(target=st.poll, daemon=True).start()
+        threading.Thread(target=st.poll_others, daemon=True).start()
         while chosen := menu(st):
             st.message.say(enter(chosen))
             st.wakeup.set()
@@ -377,8 +503,10 @@ def main(argv: list[str]) -> int:
         return 0
     if argv == ["catch"]:
         found = sessions()
-        print("Claude no responde" if found is None else catch_all(found))
+        print("Claude no responde" if found is None else catch_everywhere(found + ask_all()[0]))
         return 1 if found is None else 0
+    if argv[:1] == ["remote"]:
+        return remote(argv[1:])
     if len(argv) == 2 and argv[0] == "ended":
         # Its own pane is still there while this runs.
         release(tmux("display-message", "-p", "-t", argv[1], "#{session_name}")[1].strip())

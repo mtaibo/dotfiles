@@ -15,7 +15,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from tui import Message, Terminal, fmt_duration, last_line, run
+from tui import Message, Terminal, fmt_duration, last_line, run, ssh_open, ssh_options
 
 # Injected by modules/common/cli.nix at build time.
 ON_PI = "@onPi@" == "1"
@@ -33,10 +33,6 @@ LOW_BATTERY = 20
 TICK = 30
 
 USAGE = "uso: mac [on [2h | 90m] | off | status | claude]"
-SSH = [
-    "ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "-o", "IdentitiesOnly=yes", "-o", "StrictHostKeyChecking=accept-new",
-    "-i", os.path.expanduser("~/.ssh/tphome"), f"{USER}@{HOST}",
-]
 
 if IS_MAC:
     # SSH's forced command and launchd start with almost no PATH.
@@ -238,7 +234,7 @@ def local_info() -> dict[str, str]:
 
 def remote(action: str, timeout: float = 20) -> tuple[int, str, str]:
     # The Pi's key goes straight to `mac control` there, which only takes these words.
-    return run([*SSH, action if ON_PI else f"{BIN}/mac {action}"], timeout)
+    return run(["ssh", *ssh_options(), f"{USER}@{HOST}", action if ON_PI else f"{BIN}/mac {action}"], timeout)
 
 
 def is_up() -> bool:
@@ -267,20 +263,14 @@ def switch(on: bool, seconds: float = HOURS * 3600) -> str:
 
 def session(action: str) -> str:
     """Opens something of the Mac's in this terminal: "status", "claude" or "" (a shell)."""
-    if IS_MAC:
-        cmd = ["status"] if action == "status" else ["crc"]
-    else:
-        inner = f"{'' if ON_PI else BIN + '/mac '}{action}" if action else ""
-        cmd = ["ssh", "-qt", "-o", "ServerAliveInterval=5", "-o", "ServerAliveCountMax=3", *SSH[1:], *([inner] if inner else [])]
-    start = time.monotonic()
     try:
-        code = subprocess.run(cmd).returncode
+        if IS_MAC:
+            code, cut = subprocess.run(["status" if action == "status" else "crc"]).returncode, False
+        else:
+            code, cut = ssh_open(f"{USER}@{HOST}", f"{'' if ON_PI else BIN + '/mac '}{action}" if action else "")
     except OSError as e:
         return f"No se pudo abrir: {e}"
-    if code == 255 and not IS_MAC and time.monotonic() - start > 4:
-        # Cut off while drawing: nobody put the terminal back.
-        sys.stdout.write("\x1b[?2026l\x1b[?7h\x1b[?25h\x1b[?1049l")
-        sys.stdout.flush()
+    if cut:
         return "Se ha cortado la conexión con el Mac"
     return "" if code == 0 or not action else "No se pudo abrir: haz update en el Mac"
 
@@ -361,7 +351,9 @@ def cmd_control() -> int:
         words = []
     if words[:1] == ["on"] and len(words) <= 2 or words in (["info"], ["off"], ["status"]):
         return main(words)
-    print("usage: info | on [2h | 90m] | off | status", file=sys.stderr)
+    if words == ["sessions"]:
+        return subprocess.run(["crc-remote", "list"], stdin=subprocess.DEVNULL).returncode
+    print("usage: info | on [2h | 90m] | off | status | sessions", file=sys.stderr)
     return 2
 
 

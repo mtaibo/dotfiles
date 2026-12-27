@@ -38,7 +38,7 @@ in {
   };
   users.users.migueltaibo.openssh.authorizedKeys = {
     keyFiles = [ ../../assets/ssh/authorized_keys ];
-    # The Pi may only watch it and turn the mode on and off, never open a shell.
+    # The Pi may only watch it, list Claude's sessions and turn the mode on and off, never open a shell.
     keys = [ ''from="${piAddress}",restrict,pty,command="${mac} control" ${piKey} tphome'' ];
   };
 }

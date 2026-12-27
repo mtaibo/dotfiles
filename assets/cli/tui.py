@@ -26,6 +26,24 @@ def last_line(text: str) -> str:
     return lines[-1] if lines else ""
 
 
+def ssh_options(key: str = "~/.ssh/tphome") -> list[str]:
+    return ["-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "-o", "IdentitiesOnly=yes", "-o", "StrictHostKeyChecking=accept-new", "-i", os.path.expanduser(key)]
+
+
+def ssh_open(host: str, command: str) -> tuple[int, bool]:
+    """Runs something full screen on another computer. Returns its exit code and whether the connection was cut."""
+    start = time.monotonic()
+    cmd = ["ssh", "-qt", "-o", "ServerAliveInterval=5", "-o", "ServerAliveCountMax=3", *ssh_options(), host, *([command] if command else [])]
+    code = subprocess.run(cmd).returncode
+    # A computer that refuses the terminal does it at once, with the same code as a lost connection.
+    cut = code == 255 and time.monotonic() - start > 4
+    if cut:
+        # Nobody put the terminal back.
+        sys.stdout.write("\x1b[?2026l\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?2004l\x1b[?7h\x1b[?25h\x1b[?1049l")
+        sys.stdout.flush()
+    return code, cut
+
+
 def fmt_duration(seconds: float) -> str:
     minutes = int(seconds) // 60
     days, hours, minutes = minutes // 1440, minutes % 1440 // 60, minutes % 60
@@ -35,6 +53,9 @@ def fmt_duration(seconds: float) -> str:
 
 
 def layout(lines: list[Line], cols: int, rows: int) -> str:
+    if len(lines) > rows:
+        # A phone with its keyboard open: the gaps go first.
+        lines = [line for line in lines if line[0]]
     cut = [(text if len(text) <= cols else text[:max(0, cols - 1)] + "…", style) for text, style in lines][:rows]
     left = (cols - max((len(text) for text, _ in cut), default=0)) // 2
     top = (rows - len(cut)) // 2
