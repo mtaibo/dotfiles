@@ -1,8 +1,13 @@
 """goto: SSH to the other computers without remembering addresses or keys."""
 
+import atexit
+import base64
+import hashlib
 import json
 import os
 import platform
+import re
+import shlex
 import shutil
 import signal
 import socket
@@ -23,13 +28,18 @@ ON_PI = "@onPi@" == "1"
 USER = "migueltaibo"
 SSH_DIR = Path.home() / ".ssh"
 REPO = Path.home() / ("Dotfiles" if IS_MAC else "dotfiles")
-ALLOWED = "assets/ssh/authorized_keys"
+ALLOWED = "assets/ssh/authorized_keys"  # they can enter every computer
+CONTROL = "assets/ssh/control_keys"  # the Pi's, only to control the desktop and the Mac
 PI_ADDRESS = "100.117.91.125"
 USAGE = """uso: goto [desktop | mac | pi] [comando]
 
   (nada)   abre el menú, con los equipos y si se puede entrar
   desktop  entra en ese equipo por SSH (también mac o pi)
-  claves   revisa la clave de este equipo y la autoriza en los demás"""
+  claves   enseña qué claves entran en tus equipos y las gestiona:
+             goto claves añadir [nombre]   la de un móvil u otro aparato
+             goto claves quitar [nombre]   deja de entrar en todos
+             goto claves renovar           cambia la de este equipo
+             goto claves aplicar           hace update donde falte"""
 
 
 @dataclass
@@ -113,7 +123,7 @@ def is_private_key(path: Path) -> bool:
 def keys_for(device: Device | None) -> list[Path]:
     """This computer's keys that open a terminal on `device`."""
     try:
-        found = sorted(p for p in SSH_DIR.iterdir() if p.is_file() and is_private_key(p))
+        found = sorted(p for p in SSH_DIR.iterdir() if p.is_file() and p.suffix != ".new" and is_private_key(p))
     except OSError:
         return []
     if ON_PI:
@@ -142,13 +152,14 @@ def ssh_options(device: Device) -> list[str]:
     return out
 
 
-def probe(device: Device, address: str) -> str:
-    """Whether this computer's keys open `device`, without asking for anything."""
+def probe(device: Device, address: str, only: Path | None = None) -> str:
+    """Whether this computer's keys, or `only` that one, open `device`, without asking for anything."""
     if not address:
         return OFF
-    if not keys_for(device) and not (ON_PI and agent_has_keys()):
+    if not only and not keys_for(device) and not (ON_PI and agent_has_keys()):
         return NO_KEY
-    code, _, err = run(["ssh", "-v", "-o", "BatchMode=yes", *ssh_options(device), f"{USER}@{address}", "true"], timeout=15)
+    options = ssh_options(device) if not only else ["-F", "none", "-o", "IdentitiesOnly=yes", "-o", "ConnectTimeout=6", "-i", str(only)]
+    code, _, err = run(["ssh", "-v", "-o", "BatchMode=yes", *options, f"{USER}@{address}", "true"], timeout=15)
     # A key with a passphrase can't be used here, but the server already says it knows it.
     if code == 0 or "Server accepts key" in err:
         return OK
@@ -245,6 +256,105 @@ def cmd_connect(device: Device, command: list[str]) -> int:
 # goto claves
 
 
+@dataclass
+class Key:
+    """A public key of assets/ssh: who it belongs to and which file it's in."""
+
+    public: str  # "type data"
+    name: str
+    file: str = ALLOWED
+
+    @property
+    def fingerprint(self) -> str:
+        digest = hashlib.sha256(base64.b64decode(self.public.split()[1])).digest()
+        return "SHA256:" + base64.b64encode(digest).decode().rstrip("=")
+
+
+@dataclass
+class Report:
+    """What a computer says: the keys it accepts and who has entered."""
+
+    managed: set[str] = field(default_factory=set)  # put there by `update`
+    extra: set[str] = field(default_factory=set)  # added by hand to ~/.ssh/authorized_keys
+    used: dict[str, float] = field(default_factory=dict)  # fingerprint → last time
+    sessions: dict[tuple[str, str], str] = field(default_factory=dict)  # (ip, port) → fingerprint
+    since: float = 0  # when its log starts; 0 if it doesn't record keys
+
+
+@dataclass
+class Found:
+    address: str = ""
+    state: str = OFF
+    report: Report | None = None
+
+
+# NixOS, nix-darwin and the Pi keep the accepted keys in different places. macOS has no journal.
+INSPECT = """
+for f in "/etc/ssh/authorized_keys.d/$(id -un)" "/etc/ssh/nix_authorized_keys.d/$(id -un)"; do
+  [ -r "$f" ] && sed 's/^/M /' "$f"
+done
+[ -r ~/.ssh/authorized_keys ] && sed 's/^/H /' ~/.ssh/authorized_keys
+if command -v journalctl >/dev/null; then
+  journalctl --no-pager -q -o short-unix 2>/dev/null | head -1 | sed 's/^/S /'
+  journalctl --no-pager -q -t sshd -t sshd-session -o short-unix -g 'Accepted publickey' 2>/dev/null | sed 's/^/L /'
+fi
+echo END
+"""
+KEY_RE = re.compile(r"(?:^|\s)((?:ssh|ecdsa|sk-ssh|sk-ecdsa)-[\w@.-]+\s+AAAA[\w+/]+=*)(?:\s+(.*))?$")
+LOGIN_RE = re.compile(r"^(\d+)\S* .* from (\S+) port (\d+) .*(SHA256:\S+)")
+MONTHS = "ene feb mar abr may jun jul ago sep oct nov dic".split()
+OLD = "-anterior"  # the key being replaced keeps working under this name until the new one is everywhere
+
+
+def parse_key(line: str) -> tuple[str, str] | None:
+    """("type data", comment) of an authorized_keys line."""
+    match = None if line.lstrip().startswith("#") else KEY_RE.search(line.strip())
+    return (" ".join(match[1].split()), (match[2] or "").strip()) if match else None
+
+
+def valid_public(text: str) -> str:
+    """"type data" if it's a real public key, "" if not."""
+    parsed = parse_key(text)
+    if not parsed or not text.strip().startswith(parsed[0].split()[0]):
+        return ""
+    kind, data = parsed[0].split()
+    try:
+        raw = base64.b64decode(data, validate=True)
+    except ValueError:
+        return ""
+    size = int.from_bytes(raw[:4], "big")
+    return parsed[0] if raw[4:4 + size] == kind.encode() and len(raw) > 4 + size else ""
+
+
+def read_keys() -> list[Key]:
+    out = []
+    for file in (ALLOWED, CONTROL):
+        path = REPO / file
+        for line in path.read_text(encoding="utf-8").splitlines() if path.is_file() else []:
+            if parsed := parse_key(line):
+                out.append(Key(parsed[0], parsed[1] or "sin nombre", file))
+    return out
+
+
+def add_line(file: str, public: str, name: str) -> None:
+    path = REPO / file
+    # The Pi faces the internet: its key is only good from its own address.
+    limit = f'from="{PI_ADDRESS}" ' if ON_PI and file == ALLOWED and name == HERE else ""
+    path.write_text(f"{path.read_text(encoding='utf-8').rstrip()}\n{limit}{public} {name}\n", encoding="utf-8")
+
+
+def change_line(file: str, public: str, name: str | None) -> None:
+    """Renames a key, or removes it if there's no name."""
+    path, out = REPO / file, []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if (parsed := parse_key(line)) and parsed[0] == public:
+            if name is None:
+                continue
+            line = f"{line[:line.index(public.split()[1])]}{public.split()[1]} {name}"
+        out.append(line)
+    path.write_text("\n".join(out) + "\n", encoding="utf-8")
+
+
 def public_key(key: Path) -> str:
     """"type data" of the key, without its comment. "" if it can't be read."""
     try:
@@ -254,20 +364,17 @@ def public_key(key: Path) -> str:
     return " ".join(text.split()[:2])
 
 
-def create_key(key: Path) -> bool:
-    print()
-    if ON_PI:
+def create_key(key: Path, name: str, secret: bool) -> bool:
+    if secret:
+        print()
         hint("La Raspberry da a internet: su clave lleva contraseña, que te")
-        print("    pedirá al entrar. Sin ella, quien la robe no puede usarla.")
-    if not ask("¿Crear la clave de este equipo?"):
-        return False
-    print()
+        print("    pedirá al entrar. Sin ella, quien la robe no puede usarla.\n")
     SSH_DIR.mkdir(mode=0o700, exist_ok=True)
-    cmd = ["ssh-keygen", "-q", "-t", "ed25519", "-C", f"goto-{HERE}", "-f", str(key)]
-    if subprocess.run(cmd if ON_PI else [*cmd, "-N", ""]).returncode != 0:
+    cmd = ["ssh-keygen", "-q", "-t", "ed25519", "-C", name, "-f", str(key)]
+    if subprocess.run(cmd if secret else [*cmd, "-N", ""]).returncode != 0:
         problem("No se ha creado la clave")
         return False
-    if ON_PI and run(["ssh-keygen", "-y", "-P", "", "-f", str(key)])[0] == 0:
+    if secret and run(["ssh-keygen", "-y", "-P", "", "-f", str(key)])[0] == 0:
         key.unlink()
         key.with_name(key.name + ".pub").unlink(missing_ok=True)
         problem("Aquí la clave necesita contraseña: vuelve a intentarlo")
@@ -276,107 +383,408 @@ def create_key(key: Path) -> bool:
     return True
 
 
+def unlock() -> None:
+    """On the Pi, asks for the key's passphrase once instead of in every step."""
+    if not ON_PI or not own_key().is_file() or agent_has_keys():
+        return
+    values = dict(re.findall(r"(SSH_\w+)=([^;]+);", run(["ssh-agent", "-s"])[1]))
+    if "SSH_AGENT_PID" not in values:
+        return
+    os.environ.update(values)
+    atexit.register(run, ["ssh-agent", "-k"])
+    subprocess.run(["ssh-add", "-q", str(own_key())])
+    print()
+
+
 def git(*args: str) -> tuple[int, str, str]:
     return run(["git", "-C", str(REPO), *args], timeout=40)
 
 
-def authorise(public: str) -> bool:
-    """Adds the key to the dotfiles and uploads it. Whether it ended up on GitHub."""
-    path = REPO / ALLOWED
+def sync() -> None:
+    """The list as it is on GitHub, since any computer can change it. If it can't, a later push says so."""
     if git("fetch", "--quiet")[0] == 0:
-        # Up to date first, so it can be uploaded. If it can't, the push says so.
         git("merge", "--ff-only", "--quiet", "@{u}")
-    text = path.read_text(encoding="utf-8")
-    if public not in text:
-        limit = f'from="{PI_ADDRESS}" ' if ON_PI else ""
-        path.write_text(f"{text.rstrip()}\n{limit}{public} goto-{HERE}\n", encoding="utf-8")
-    ok(f"Añadida a los dotfiles  {dim(ALLOWED)}")
-    if not ask("¿Subirla a GitHub?"):
+
+
+def unpublished() -> bool:
+    files = ("--", ALLOWED, CONTROL)
+    return git("diff", "--quiet", "HEAD", *files)[0] != 0 or git("diff", "--quiet", "@{u}...HEAD", *files)[0] != 0
+
+
+def publish(message: str) -> bool:
+    """Commits the lists and uploads them. Whether they ended up on GitHub."""
+    others = git("log", "--format=%s", "@{u}..HEAD")[1].splitlines()
+    if others:
         print()
-        hint(f"Cuando quieras, haz commit y push de {ALLOWED}")
-        return False
-    print()
-    step = Spinner("Subiéndola a GitHub").start()
-    code, _, err = 0, "", ""
-    if git("diff", "--quiet", "HEAD", "--", ALLOWED)[0] != 0:
-        code, out, err = git("commit", "--quiet", "-m", f"chore: allow the ssh key of the {HERE}", "--", ALLOWED)
+        problem("Se subirán también estos commits, que aún no están en GitHub:")
+        for subject in others:
+            print(f"    {dim(subject)}")
+        if not ask("¿Subirlo todo?"):
+            print()
+            hint(f"Sin subir. Vuelve a {bold('goto claves')} cuando quieras")
+            return False
+        print()
+    step = Spinner("Subiendo la lista a GitHub").start()
+    code, err = 0, ""
+    if git("diff", "--quiet", "HEAD", "--", ALLOWED, CONTROL)[0] != 0:
+        code, out, err = git("commit", "--quiet", "-m", message, "--", ALLOWED, CONTROL)
         err = err or out
     if code == 0:
         code, _, err = git("push", "--quiet")
-    step.finish(code == 0, "Subida a GitHub" if code == 0 else "No se ha podido subir")
+    step.finish(code == 0, "Lista subida a GitHub" if code == 0 else "No se ha podido subir")
     if code != 0:
         print(f"    {dim(last_line(err))}")
         hint(f"Prueba {bold('update')} y luego {bold(f'git -C {REPO} push')}")
     return code == 0
 
 
-def cmd_keys() -> int:
-    header("claves SSH")
-    key = own_key()
-    usable = keys_for(None)
-    if usable:
-        key = key if key in usable else usable[0]
-        ok(f"Este equipo tiene su clave  {dim(f'~/.ssh/{key.name}')}")
-    elif not create_key(key):
-        print()
-        return 1
+def read_report(text: str, on_pi: bool) -> Report | None:
+    if "END" not in text.splitlines():
+        return None
+    report = Report()
+    for line in text.splitlines():
+        kind, _, rest = line.partition(" ")
+        if kind in ("M", "H") and (parsed := parse_key(rest)):
+            # On the Pi, `update` writes ~/.ssh/authorized_keys itself.
+            (report.managed if kind == "M" or on_pi else report.extra).add(parsed[0])
+        elif kind == "S":
+            report.since = float(re.match(r"\d*", rest)[0] or 0)
+        elif kind == "L" and (match := LOGIN_RE.match(rest)):
+            when, ip, port, fingerprint = match.groups()
+            report.used[fingerprint] = max(report.used.get(fingerprint, 0), float(when))
+            report.sessions[ip, port] = fingerprint
+    return report
 
-    others = [d for d in DEVICES if d.key != HERE]
-    step = Spinner("Probando los equipos").start()
+
+def inspect(device: Device, known: dict[str, str]) -> Found:
+    if device.key == HERE:
+        return Found(state=OK, report=read_report(run(["sh", "-c", INSPECT])[1], ON_PI))
+    address = find(device, known)
+    if not address:
+        return Found()
+    cmd = ["ssh", "-o", "BatchMode=yes", *ssh_options(device), f"{USER}@{address}", f"sh -c {shlex.quote(INSPECT)}"]
+    report = read_report(run(cmd, timeout=20)[1], device.key == "pi")
+    return Found(address, OK if report else probe(device, address), report)
+
+
+def survey() -> dict[str, Found]:
+    step = Spinner("Mirando los equipos").start()
     known = tailscale_addresses(tailscale())
+    with ThreadPoolExecutor(len(DEVICES)) as pool:
+        found = dict(zip((d.key for d in DEVICES), pool.map(lambda d: inspect(d, known), DEVICES)))
+    step.finish(True, "Equipos revisados")
+    return found
 
-    def check(device: Device) -> tuple[str, str]:
-        address = find(device, known)
-        return address, probe(device, address)
 
-    with ThreadPoolExecutor(len(others)) as pool:
-        results = list(zip(others, pool.map(check, others)))
-    step.finish(True, "Equipos probados")
+def wanted(device: Device, keys: list[Key]) -> set[str]:
+    return {k.public for k in keys if k.file == ALLOWED or device.key != "pi"}
+
+
+def outdated(keys: list[Key], found: dict[str, Found]) -> list[Device]:
+    return [d for d in DEVICES if (r := found[d.key].report) and r.managed != wanted(d, keys)]
+
+
+def day(when: float) -> str:
+    then, now = time.localtime(when), time.localtime()
+    if then[:3] == now[:3]:
+        return "hoy"
+    return f"{then.tm_mday} {MONTHS[then.tm_mon - 1]}" + (f" {then.tm_year}" if then.tm_year != now.tm_year else "")
+
+
+def show(keys: list[Key], found: dict[str, Found]) -> None:
+    reports = [f.report for f in found.values() if f.report]
+    since = min((r.since for r in reports if r.since), default=0)
+    mine = {public_key(own_key()), public_key(SSH_DIR / "tphome") if ON_PI else ""}
+    size = max((len(k.name) for k in keys), default=0)
     print()
-    for device, (address, state) in results:
-        if state == OK:
-            ok(f"{device.name}: puedes entrar")
-        elif state == CHANGED:
-            explain(device, state, address)
+    for key in keys:
+        last = max((r.used.get(key.fingerprint, 0) for r in reports), default=0)
+        used = f"usada {day(last)}" if last else f"sin uso desde el {day(since)}" if since else "uso desconocido"
+        notes = [n for n, on in (("este equipo", key.public in mine), ("solo control", key.file == CONTROL)) if on]
+        dot = green("●") if last else dim("○")
+        print(f"  {dot} {bold(key.name.ljust(size))}  {used}{dim('  ' + ', '.join(notes)) if notes else ''}")
+    print()
+    late = outdated(keys, found)
+    listed = {k.public for k in keys}
+    for device in DEVICES:
+        f = found[device.key]
+        if not f.report:
+            if f.state == OFF:
+                print(f"  {dim('○')} {device.name}: {dim('sin conexión, no se ha podido mirar')}")
+            elif f.state == OK:
+                problem(f"{device.name}: no ha dicho qué claves acepta")
+            else:
+                explain(device, f.state, f.address)
+            continue
+        if device in late:
+            left = len(f.report.managed - wanted(device, keys))
+            missing = len(wanted(device, keys) - f.report.managed)
+            parts = [p for p in (f"acepta {left} ya retirada{'s' if left > 1 else ''}" if left else "", f"le falta{'n' if missing > 1 else ''} {missing}" if missing else "") if p]
+            problem(f"{device.name}: necesita update  {dim(', '.join(parts))}")
         else:
-            problem(f"{device.name}: {STATES[state][2]}")
-    print()
+            ok(f"{device.name}: al día")
+        if strange := f.report.extra - listed:
+            problem(f"{device.name}: acepta {len(strange)} fuera de la lista, en su ~/.ssh/authorized_keys")
+    if since and any(d.key == "mac" for d in DEVICES):
+        print(f"\n  {dim('El uso no cuenta las entradas al Mac, que no las guarda.')}")
 
+
+def apply(keys: list[Key], found: dict[str, Found]) -> dict[str, Found]:
+    """Runs `update` on the computers whose keys aren't the ones in the list."""
+    late = outdated(keys, found)
+    for device in late:
+        print(f"\n  {accent('›')} {bold('update')} en {device.the}\n", flush=True)
+        if device.key == HERE:
+            subprocess.run(["dotfiles", "update"])
+        else:
+            # As if he had typed it there: over SSH there may be almost no PATH.
+            ssh_open(f"{USER}@{found[device.key].address}", "exec \"$SHELL\" -lic 'dotfiles update'", ssh_options(device))
+    if late:
+        print()
+        found = survey()
+        for device in late:
+            if device in outdated(keys, found) or not found[device.key].report:
+                problem(f"{device.name}: sigue sin la lista nueva")
+            else:
+                ok(f"{device.name}: al día")
+    for device in DEVICES:
+        if found[device.key].state in (DENIED, NO_KEY):
+            problem(f"{device.name}: aún no conoce este equipo. Haz {bold('goto claves aplicar')} en otro que ya entre")
+        elif not found[device.key].report:
+            problem(f"{device.name}: pendiente. Haz {bold('update')} allí o vuelve a {bold('goto claves aplicar')}")
+    return found
+
+
+def read_line(question: str) -> str:
+    if not sys.stdin.isatty():
+        return ""
+    try:
+        return input(f"  {question} ").strip()
+    except EOFError:
+        return ""
+
+
+def add_own() -> int:
+    """This computer's key: creates it if needed and authorises it."""
+    key = own_key()
+    if not is_private_key(key):
+        if not ask("Este equipo no tiene clave. ¿Crearla y autorizarla en los demás?"):
+            return 1
+        if not create_key(key, HERE, ON_PI):
+            return 1
+    elif not ask("Los demás equipos no conocen la clave de este. ¿Autorizarla?"):
+        return 1
     public = public_key(key)
     if not public:
-        problem(f"No se puede leer la parte pública de ~/.ssh/{key.name}\n")
+        problem(f"No se puede leer la parte pública de ~/.ssh/{key.name}")
         return 1
-    path = REPO / ALLOWED
-    if not path.is_file():
-        if any(state == DENIED for _, (_, state) in results):
-            hint("Los dotfiles no están en este equipo. Añade esta línea a")
-            print(f"    {ALLOWED}:\n\n{public} goto-{HERE}\n")
-            return 1
+    print()
+    if any(k.name == HERE and k.public != public for k in read_keys()):
+        problem(f"Ya hay otra clave llamada {bold(HERE)}: quítala antes con {bold(f'goto claves quitar {HERE}')}")
+        return 1
+    if public not in {k.public for k in read_keys()}:
+        add_line(ALLOWED, public, HERE)
+    if not publish(f"chore: allow the ssh key of the {HERE}"):
+        return 1
+    apply(read_keys(), survey())
+    return 0
+
+
+def cmd_add(name: str) -> int:
+    """A key made somewhere else, like the phone's."""
+    print(f"  {dim('Pega la clave pública del otro aparato, la que empieza por ssh-ed25519.')}")
+    text = read_line("Clave:")
+    if "PRIVATE" in text:
+        problem("Esa es la privada: no debe salir de su aparato. Haz una nueva allí")
+        return 1
+    public = valid_public(text)
+    if not public:
+        problem("No es una clave pública válida")
+        return 1
+    keys = read_keys()
+    if same := next((k for k in keys if k.public == public), None):
+        ok(f"Ya estaba, como {bold(same.name)}")
         return 0
-    denied = [d for d, (_, state) in results if state == DENIED]
-    if public in path.read_text(encoding="utf-8"):
-        pending = git("diff", "--quiet", "HEAD", "--", ALLOWED)[0] != 0 or git("diff", "--quiet", "@{u}", "HEAD", "--", ALLOWED)[0] != 0
-        if pending:
-            problem("La clave está en los dotfiles, pero sin subir a GitHub")
-            uploaded = authorise(public)
-        else:
-            uploaded = True
-            if not denied:
-                ok("La clave está autorizada en todos los equipos al día\n")
-                return 0
+    name = (name or read_line("Nombre (por ejemplo, ipad):")).lower()
+    if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", name):
+        problem("El nombre solo puede llevar letras sin tilde, números y guiones")
+        return 1
+    if name in {k.name for k in keys}:
+        problem(f"Ya hay una clave llamada {bold(name)}")
+        return 1
+    if not ask(f"¿Dejar que {bold(name)} entre en todos tus equipos? Se sube a GitHub y se actualizan"):
+        return 1
+    print()
+    add_line(ALLOWED, public, name)
+    if not publish(f"chore: allow the ssh key of the {name}"):
+        return 1
+    apply(read_keys(), survey())
+    return 0
+
+
+def current_session(found: dict[str, Found]) -> str:
+    """The fingerprint this very terminal came in with, if it's an SSH one."""
+    parts = os.environ.get("SSH_CONNECTION", "").split()
+    here = found.get(HERE)
+    return here.report.sessions.get((parts[0], parts[1]), "") if len(parts) == 4 and here and here.report else ""
+
+
+def cmd_remove(name: str, found: dict[str, Found] | None = None) -> int:
+    name = name or read_line("¿Cuál quitas? Escribe su nombre:")
+    key = next((k for k in read_keys() if k.name == name), None)
+    if key is None:
+        problem(f"No hay ninguna clave llamada «{name}»")
+        return 1
+    if key.public == public_key(own_key()):
+        problem("Es la de este equipo: te quedarías sin entrar en los demás")
+        hint(f"Cámbiala con {bold('goto claves renovar')}, o quítala desde otro equipo")
+        return 1
+    new = own_key().with_name(own_key().name + ".new")
+    if is_private_key(new) and key.public == public_key(new):
+        problem("Es la nueva de este equipo, con el cambio a medias")
+        hint(f"Termínalo con {bold('goto claves renovar')}")
+        return 1
+    if key.file == CONTROL:
+        problem("Con ella la Raspberry controla el sobremesa y el Mac")
+        hint(f"Cámbiala allí con {bold('goto claves renovar control')}")
+        return 1
+    found = found or survey()
+    if key.fingerprint == current_session(found):
+        problem("Es la que estás usando ahora mismo para entrar aquí")
+        return 1
+    if not ask(f"¿Quitar {bold(name)}? Se sube a GitHub y se actualizan los equipos"):
+        return 1
+    print()
+    change_line(key.file, key.public, None)
+    if not publish(f"chore: remove the ssh key of the {name}"):
+        return 1
+    found = apply(read_keys(), found)
+    left = [d.name for d in DEVICES if (r := found[d.key].report) and key.public in r.managed | r.extra]
+    unknown = [d.name for d in DEVICES if not found[d.key].report]
+    print()
+    if left:
+        problem(f"{bold(name)} todavía entra en: {', '.join(left)}")
+    elif unknown:
+        problem(f"{bold(name)} puede entrar aún en: {', '.join(unknown)}")
     else:
-        problem("Los demás equipos aún no conocen esta clave")
-        if not ask("¿Autorizarla para entrar en todos?"):
-            print()
+        ok(f"{bold(name)} ya no entra en ningún equipo")
+    return 1 if left else 0
+
+
+def cmd_renew(which: str) -> int:
+    """Swaps a key of this computer. The old one goes only when the new one opens every computer."""
+    control = which == "control"
+    if which not in ("", "control") or (control and not ON_PI):
+        problem("Cada equipo renueva la suya. La de control, solo la Raspberry")
+        return 2
+    path = SSH_DIR / "tphome" if control else own_key()
+    file, name = (CONTROL, "control") if control else (ALLOWED, HERE)
+    new = path.with_name(path.name + ".new")
+    old = public_key(path) if is_private_key(path) else ""
+    if not old or old not in {k.public for k in read_keys()}:
+        problem("Esta clave aún no está autorizada, no hay nada que renovar")
+        return 1
+    if is_private_key(new):
+        hint("Sigo con la renovación que quedó a medias")
+    else:
+        if not ask("¿Crear una clave nueva y cambiarla en todos los equipos? Se sube a GitHub y se actualizan"):
             return 1
         print()
-        uploaded = authorise(public)
-    if uploaded:
-        names = ", ".join(d.the for d in denied or others)
-        hint(f"Falta hacer {bold('update')} en: {names}")
-        print(f"    {dim('y desde aquí ya podrás entrar')}")
+        if not create_key(new, name, ON_PI and not control):
+            return 1
+    public = public_key(new)
+    if not public:
+        problem(f"No se puede leer la parte pública de ~/.ssh/{new.name}")
+        return 1
+    if public not in {k.public for k in read_keys()}:
+        change_line(file, old, name + OLD)
+        add_line(file, public, name)
+    if unpublished() and not publish(f"chore: renew the ssh key of the {name}"):
+        return 1
+    found = apply(read_keys(), survey())
+
     print()
+    pending = []
+    for device in DEVICES:
+        if device.key == HERE or (control and device.key == "pi"):
+            continue
+        address = found[device.key].address
+        if address and probe(device, address, new) == OK:
+            ok(f"{device.name}: la clave nueva entra")
+        else:
+            problem(f"{device.name}: la clave nueva aún no entra")
+            pending.append(device.the)
+    if pending:
+        print()
+        hint("La anterior sigue funcionando. Cuando estén encendidos y al día,")
+        print(f"    termina con {bold('goto claves renovar' + (' control' if control else ''))}")
+        return 1
+    new.replace(path)
+    new.with_name(new.name + ".pub").replace(path.with_name(path.name + ".pub"))
+    change_line(file, old, None)
+    ok("Clave cambiada en este equipo")
+    if not publish(f"chore: remove the old ssh key of the {name}"):
+        return 1
+    apply(read_keys(), survey())
     return 0
+
+
+def cmd_apply(found: dict[str, Found] | None = None) -> int:
+    keys = read_keys()
+    if unpublished() and not publish("chore: update the ssh keys"):
+        return 1
+    found = found or survey()
+    if not outdated(keys, found):
+        ok("Los equipos encendidos ya están al día")
+    found = apply(keys, found)
+    return 1 if outdated(keys, found) else 0
+
+
+def overview() -> int:
+    key = own_key()
+    public = public_key(key) if is_private_key(key) else ""
+    if not public or public not in {k.public for k in read_keys()}:
+        code = add_own()
+        print()
+        return code
+    found = survey()
+    show(read_keys(), found)
+    if not sys.stdin.isatty():
+        print()
+        return 0
+    pending = unpublished() or outdated(read_keys(), found)
+    if unpublished():
+        problem("La lista tiene cambios sin subir a GitHub")
+    options = [("a", "añadir"), ("x", "quitar"), ("r", "renovar la de este equipo"), *([("u", "aplicar lo pendiente")] if pending else [])]
+    print("\n  " + "   ".join(f"{accent(k)} {text}" for k, text in options) + f"   {dim('Intro para salir')}")
+    choice = read_line("›").lower()
+    print()
+    if choice == "a":
+        return cmd_add("")
+    if choice == "x":
+        return cmd_remove("", found)
+    if choice == "r":
+        return cmd_renew("")
+    if choice == "u" and pending:
+        return cmd_apply(found)
+    return 0
+
+
+def cmd_keys(args: list[str]) -> int:
+    action, rest = (args[0].lower() if args else ""), (args[1] if len(args) > 1 else "")
+    actions = {"añadir": cmd_add, "anadir": cmd_add, "quitar": cmd_remove, "renovar": cmd_renew}
+    if len(args) > 2 or (action and action != "aplicar" and action not in actions) or (action == "aplicar" and rest):
+        print(USAGE, file=sys.stderr)
+        return 2
+    header("claves SSH")
+    if not (REPO / ALLOWED).is_file():
+        problem(f"Los dotfiles no están en este equipo  {dim(str(REPO))}\n")
+        return 1
+    unlock()
+    sync()
+    code = overview() if not action else cmd_apply() if action == "aplicar" else actions[action](rest)
+    print()
+    return code
 
 
 # Menu
@@ -445,7 +853,7 @@ def menu() -> int:
                     message.say(f"Ya estás en {device.the}")
                 else:
                     chosen = device
-    return cmd_connect(chosen, []) if chosen else cmd_keys()
+    return cmd_connect(chosen, []) if chosen else cmd_keys([])
 
 
 def main(argv: list[str]) -> int:
@@ -458,8 +866,8 @@ def main(argv: list[str]) -> int:
     if name in ("-h", "--help", "help"):
         print(USAGE)
         return 0
-    if name in ("claves", "keys") and len(argv) == 1:
-        return cmd_keys()
+    if name in ("claves", "keys"):
+        return cmd_keys(argv[1:])
     device = next((d for d in DEVICES if name in (d.key, *d.aliases)), None)
     if device is None:
         print(f"goto: no conozco «{argv[0]}»\n{USAGE}", file=sys.stderr)

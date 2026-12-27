@@ -7,7 +7,8 @@ let
   run = "/run/remote-play";
   machine = "/run/tpcloud-machine"; # TPCloud's Machines reads this computer's mode from its `mode` file
   piAddress = "100.117.91.125"; # tphome over Tailscale
-  piKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDcy59zApxL2vtZEPRdpSRJYyH7NpYgY8PYRhwhFgN2n";
+  # The Pi's keys that may only control this computer. `goto claves` renews them.
+  controlKeys = lib.filter (k: k != "") (lib.splitString "\n" (builtins.readFile ../../assets/ssh/control_keys));
   wakeUrl = "http://192.168.1.160:8770/wake"; # tphome, hosts/tphome/home.nix
   hyprctl = "${config.programs.hyprland.package}/bin/hyprctl";
   jq = "${pkgs.jq}/bin/jq";
@@ -235,9 +236,8 @@ in {
   users.users.migueltaibo.openssh.authorizedKeys.keyFiles = [ ../../assets/ssh/authorized_keys ];
   # The Pi may only ask for the state, list and close Claude's sessions, watch the
   # monitor (hence the pty) and shut it down, never open a shell.
-  users.users.migueltaibo.openssh.authorizedKeys.keys = [
-    ''from="${piAddress}",restrict,pty,command="${control}/bin/desktop-control" ${piKey} tphome''
-  ];
+  users.users.migueltaibo.openssh.authorizedKeys.keys =
+    map (key: ''from="${piAddress}",restrict,pty,command="${control}/bin/desktop-control" ${key}'') controlKeys;
   environment.systemPackages = [ control ];
 
   security.polkit.extraConfig = ''

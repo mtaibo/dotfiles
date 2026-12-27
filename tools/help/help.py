@@ -41,16 +41,20 @@ TOOLS = [
     ),
     Tool(
         "goto", "Equipos", "entra por SSH en otro equipo",
-        "Entra por SSH en cualquiera de tus equipos desde cualquiera de los otros: busca su dirección y usa la clave que haya en este. Si el sobremesa está apagado, te ofrece encenderlo. También revisa las claves y autoriza las que falten.",
+        "Entra por SSH en cualquiera de tus equipos desde cualquiera de los otros: busca su dirección y usa la clave que haya en este. Si el sobremesa está apagado, te ofrece encenderlo. También gestiona las claves SSH: quién puede entrar, añadir, quitar y renovar.",
         [
             ("goto", "abre el menú, con los equipos y si se puede entrar"),
             ("goto desktop", "entra en el sobremesa"),
             ("goto mac", "entra en el Mac"),
             ("goto pi", "entra en la Raspberry"),
             ("goto pi <comando>", "ejecuta solo ese comando allí"),
-            ("goto claves", "revisa la clave de este equipo y la autoriza en los demás"),
+            ("goto claves", "enseña qué claves entran, cuándo se usaron y qué equipos están al día"),
+            ("goto claves añadir [nombre]", "autoriza la clave pública de un móvil u otro aparato"),
+            ("goto claves quitar [nombre]", "esa clave deja de entrar en todos"),
+            ("goto claves renovar", "cambia la clave de este equipo sin quedarte fuera"),
+            ("goto claves aplicar", "hace update en los equipos que no estén al día"),
         ],
-        ["Una clave nueva funciona cuando los demás equipos hacen update."],
+        ["Los cambios se suben a GitHub y llegan a cada equipo con update: uno apagado sigue aceptando las claves quitadas hasta entonces."],
     ),
     Tool(
         "mac", "Equipos", "deja el Mac trabajando con la tapa cerrada",

@@ -1,11 +1,12 @@
 # Working with the lid closed: the guard that ends the mode on too much heat, low
 # battery or the time limit, and SSH over Tailscale to control it (`mac`,
 # tools/mac).
-{ pkgs, ... }:
+{ lib, pkgs, ... }:
 let
   mac = "${import ../../tools/lib { inherit pkgs; } "mac" { }}/bin/mac";
   piAddress = "100.117.91.125"; # tphome over Tailscale
-  piKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDcy59zApxL2vtZEPRdpSRJYyH7NpYgY8PYRhwhFgN2n";
+  # The Pi's keys that may only control this computer. `goto claves` renews them.
+  controlKeys = lib.filter (k: k != "") (lib.splitString "\n" (builtins.readFile ../../assets/ssh/control_keys));
 in {
   # `mac` toggles lid sleep without a password prompt.
   security.sudo.extraConfig = ''
@@ -39,6 +40,6 @@ in {
   users.users.migueltaibo.openssh.authorizedKeys = {
     keyFiles = [ ../../assets/ssh/authorized_keys ];
     # The Pi may only watch it, list and close Claude's sessions and turn the mode on and off, never open a shell.
-    keys = [ ''from="${piAddress}",restrict,pty,command="${mac} control" ${piKey} tphome'' ];
+    keys = map (key: ''from="${piAddress}",restrict,pty,command="${mac} control" ${key}'') controlKeys;
   };
 }

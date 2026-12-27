@@ -9,6 +9,7 @@
     ../../tools/help
     ../../tools/goto
     ./shell.nix
+    ./ssh.nix
     ./starship.nix
     ./fastfetch.nix
     ./antigravity.nix

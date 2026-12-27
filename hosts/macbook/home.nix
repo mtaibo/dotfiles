@@ -36,24 +36,9 @@
     $DRY_RUN_CMD killall pbs 2>/dev/null || true
   '';
 
-  programs.ssh = {
-    enable = true;
-    enableDefaultConfig = false;
-    matchBlocks = {
-      "tphome" = {
-        hostname = "tp.home";
-        user = "migueltaibo";
-        identityFile = "~/.ssh/tphome";
-      };
-      "desktop" = {
-        hostname = "desktop";
-        user = "migueltaibo";
-        identityFile = "~/.ssh/tphome";
-      };
-      "fic" = {
-        hostname = "10.11.28.50";
-        user = "miguel.taibo.perez@udc.es";
-      };
-    };
+  # His own computers are in modules/home/ssh.nix.
+  programs.ssh.matchBlocks."fic" = {
+    hostname = "10.11.28.50";
+    user = "miguel.taibo.perez@udc.es";
   };
 }
