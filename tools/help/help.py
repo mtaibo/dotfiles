@@ -90,6 +90,7 @@ TOOLS = [
             ("update --no-pull", "aplica lo que hay aquí, sin bajar nada"),
             ("update --aside", "aparta tus cambios en una rama y se queda con lo de GitHub"),
             ("update -v", "enseña todo lo que hace Nix"),
+            ("update -y", "no pregunta aunque alguien esté jugando"),
             ("dotfiles log", "abre el registro de la última vez"),
         ],
         program="dotfiles",

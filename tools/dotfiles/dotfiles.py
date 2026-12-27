@@ -12,6 +12,7 @@ import threading
 import time
 from pathlib import Path
 
+from activity import read_activity
 from cli import IS_TTY, SPINNER_FRAMES, Spinner, accent, bold, dim, fmt_seconds, green, track, warn
 
 # Injected by tools/dotfiles at build time.
@@ -567,11 +568,12 @@ def cmd_help(sub: str | None = None) -> int:
         print()
         print(f"  {bold('dotfiles update')}  {dim('Pull the latest commits, rebuild and activate this machine')}")
         print()
-        print(f"  {bold('Usage')}   {accent('dotfiles update')} {dim('[--aside | --no-pull] [-v|--verbose]')}")
+        print(f"  {bold('Usage')}   {accent('dotfiles update')} {dim('[--aside | --no-pull] [-y|--yes] [-v|--verbose]')}")
         print()
         print(f"  {bold('Options')}")
         print(f"    {accent('--aside')}          If your changes conflict with GitHub, move them to an aside/ branch")
         print(f"    {accent('--no-pull')}        Build what's in the repo, without touching git")
+        print(f"    {accent('-y, --yes')}        Don't ask, even if someone is playing on this computer")
         print(f"    {accent('-v, --verbose')}    Stream the raw Nix / Home Manager output")
         print()
         return 0
@@ -669,7 +671,25 @@ def cmd_log() -> int:
     return 0
 
 
-def cmd_update(pull: bool, aside: bool, verbose: bool) -> int:
+def confirm_playing(sure: bool) -> bool:
+    """An update takes the CPU and restarts things: not while someone plays, unless told so."""
+    playing = [use for use in read_activity() if use.game] if HOST_KIND == "nixos" else []
+    if not playing or sure:
+        return True
+    for use in playing:
+        print(f"  {warn('!')} {use.name} is playing {use.game}: updating now can make it stutter or cut it")
+    if not sys.stdin.isatty():
+        print(f"\n  {accent('›')} {accent('update -y')}  {dim('update anyway')}\n")
+        return False
+    try:
+        answer = input(f"\n  Update anyway? {dim('[y/N]')} ").strip().lower()
+    except (EOFError, KeyboardInterrupt):
+        answer = ""
+    print()
+    return answer in ("y", "yes", "s", "si", "sí")
+
+
+def cmd_update(pull: bool, aside: bool, verbose: bool, sure: bool = False) -> int:
     if not REPO_PATH.is_dir():
         print(f"\n  {warn('!')} Dotfiles repo not found at {REPO_PATH}\n", file=sys.stderr)
         return 1
@@ -681,6 +701,9 @@ def cmd_update(pull: bool, aside: bool, verbose: bool) -> int:
     host_tag = f"{HOST_NAME} ({spec})" if spec else HOST_NAME
     print(f"  {bold(accent('Dotfiles'))} {bold(f'v{r_ver}')}  {dim(host_tag)}  {dim(r_rev)}")
     print()
+
+    if not confirm_playing(sure):
+        return 1
 
     if pull:
         sp = Spinner("Pulling the latest changes…").start()
@@ -813,14 +836,14 @@ def main(argv: list[str]) -> int:
         pull = "--no-pull" not in rest
         aside = "--aside" in rest
         verbose = any(a in ("-v", "--verbose") for a in rest)
-        unknown = [a for a in rest if a not in ("-p", "--pull", "--no-pull", "--aside", "-v", "--verbose")]
+        unknown = [a for a in rest if a not in ("-p", "--pull", "--no-pull", "--aside", "-v", "--verbose", "-y", "--yes")]
         if unknown:
             print(f"\n  {warn('!')} Unknown option: {' '.join(unknown)}\n", file=sys.stderr)
             return 2
         if aside and not pull:
             print(f"\n  {warn('!')} --aside and --no-pull can't go together\n", file=sys.stderr)
             return 2
-        return cmd_update(pull=pull, aside=aside, verbose=verbose)
+        return cmd_update(pull=pull, aside=aside, verbose=verbose, sure="-y" in rest or "--yes" in rest)
 
     if cmd == "log":
         if any(a in ("-h", "--help") for a in rest):
