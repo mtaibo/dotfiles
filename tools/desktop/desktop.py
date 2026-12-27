@@ -1,5 +1,6 @@
-"""desktop: turns the NixOS desktop on and off from the Mac and the Pi, with a small menu."""
+"""desktop: turns the NixOS desktop on and off and switches its mode, with a small menu."""
 
+import getpass
 import os
 import select
 import shlex
@@ -14,14 +15,22 @@ import time
 import tty
 from pathlib import Path
 
-# Injected by tools/lib at build time.
-ON_PI = "@onPi@" == "1"
+from cli import Spinner, accent, bold, dim, green, warn
+from tui import fmt_duration, last_line, run
+
+# Injected by tools/desktop at build time: "mac", "pi" or "desktop".
+WHERE = "@where@"
+ON_PI, ON_DESKTOP = WHERE == "pi", WHERE == "desktop"
 
 HOST = "100.72.243.69"
 SSH_PORT, SUNSHINE_PORT = 22, 47989
-WAKE_LIMIT, OFF_LIMIT = 180, 90
-USAGE = "uso: desktop [on [miguel|pablo] | off | status]"
+WAKE_LIMIT, SESSION_LIMIT, OFF_LIMIT = 180, 40, 90
+USAGE = "uso: desktop [on [miguel|pablo] | off | status | change [local|remoto]]"
 USERS = {"miguel": "Miguel", "migueltaibo": "Miguel", "pablo": "Pablo", "pablotaibo": "Pablo"}
+
+MODES = {"local": "local", "normal": "local", "remoto": "remote", "remote": "remote", "ssh": "remote"}
+MODE_USER = Path("/run/remote-play/user")  # who the remote mode is for; missing in local mode
+BOOT_TIME = Path(os.environ.get("XDG_STATE_HOME", os.path.expanduser("~/.local/state"))) / "desktop" / "boot-seconds"
 
 WOL = "~/.nix-profile/bin/wol"
 SSH_OPTS = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=5"]
@@ -42,15 +51,9 @@ def is_on() -> bool:
     return port_open(SSH_PORT)
 
 
-def run(cmd: list[str], timeout: float = 15) -> tuple[int, str, str]:
-    try:
-        res = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=timeout)
-        return res.returncode, res.stdout, res.stderr
-    except (OSError, subprocess.TimeoutExpired) as e:
-        return 1, "", str(e)
-
-
 def control(action: str) -> tuple[int, str, str]:
+    if ON_DESKTOP:
+        return run(["desktop-control", action])
     if ON_PI:
         return run([*PI_SSH, action])
     return run([*MAC_SSH, f"/run/current-system/sw/bin/desktop-control {action}"])
@@ -64,6 +67,8 @@ def read_info() -> dict[str, str]:
 
 def monitor() -> str:
     """Opens the desktop's own `status` here until it's closed. Returns the error, if any."""
+    if ON_DESKTOP:
+        return "" if subprocess.run(["status"]).returncode == 0 else "No se pudo abrir el monitor"
     base, action = (PI_SSH, "status") if ON_PI else (MAC_SSH, "/run/current-system/sw/bin/desktop-control status")
     start = time.monotonic()
     try:
@@ -79,11 +84,6 @@ def monitor() -> str:
     return "" if code == 0 else "No se pudo abrir el monitor: haz update en el sobremesa"
 
 
-def last_line(text: str) -> str:
-    lines = [line.strip() for line in text.splitlines() if line.strip()]
-    return lines[-1] if lines else ""
-
-
 def wake(user: str) -> str:
     """Sends the Wake-on-LAN packet through the Pi. Returns the error, if any."""
     if ON_PI:
@@ -94,19 +94,14 @@ def wake(user: str) -> str:
 
 
 def power_off() -> str:
-    code, _, err = control("off") if ON_PI else run([*MAC_SSH, "systemctl", "poweroff"])
+    if ON_DESKTOP:
+        code, _, err = run(["systemctl", "poweroff"])
+    else:
+        code, _, err = control("off") if ON_PI else run([*MAC_SSH, "systemctl", "poweroff"])
     # The connection may drop before the answer arrives.
     if code == 0 or "closed by remote host" in err:
         return ""
     return f"No se pudo apagar: {last_line(err) or 'el sobremesa no responde'}"
-
-
-def fmt_duration(seconds: int) -> str:
-    minutes = seconds // 60
-    days, hours, minutes = minutes // 1440, minutes % 1440 // 60, minutes % 60
-    if days:
-        return f"{days} d {hours} h"
-    return f"{hours} h {minutes} min" if hours else f"{minutes} min"
 
 
 def mode_text(info: dict[str, str]) -> str:
@@ -165,33 +160,194 @@ def cmd_status() -> int:
     return 0
 
 
-def cmd_on(user: str) -> int:
-    if is_on():
-        print("El sobremesa ya está encendido.")
-        return 0
-    error = wake(user)
-    if error:
-        print(error, file=sys.stderr)
-        return 1
-    print("Encendiendo el sobremesa", end="", flush=True)
-    start = time.monotonic()
-    while time.monotonic() - start < WAKE_LIMIT:
-        if is_on():
-            print("\nListo: ya puedes entrar.")
-            return 0
-        print(".", end="", flush=True)
-        time.sleep(3)
-    print("\nNo responde tras 3 min.")
+def header(what: str) -> None:
+    print(f"\n  {bold('Sobremesa')}  {dim(what)}\n")
+
+
+def ok(text: str) -> None:
+    print(f"  {green('✓')} {text}")
+
+
+def fail(text: str) -> int:
+    sys.stdout.flush()
+    print(f"  {warn('!')} {text}\n", file=sys.stderr)
     return 1
 
 
-def cmd_off() -> int:
-    if not is_on():
-        print("El sobremesa ya está apagado (o sin conexión).")
+def hint(text: str) -> None:
+    print(f"\n  {accent('›')} {text}\n")
+
+
+def boot_seconds() -> float:
+    """What it took to start last time, for the bar."""
+    try:
+        return min(max(float(BOOT_TIME.read_text(encoding="utf-8")), 5), WAKE_LIMIT)
+    except (OSError, ValueError):
+        return 35
+
+
+def session_ready() -> tuple[bool, dict[str, str]]:
+    """Whether someone's session is open and Moonlight can connect, and what the desktop says."""
+    info = read_info()
+    # An outdated desktop doesn't say whether Moonlight is ready.
+    return info.get("user") in USERS and info.get("moonlight", "1") == "1", info
+
+
+def cmd_on(user: str) -> int:
+    header("encender")
+    if is_on():
+        mode = mode_text(read_info())
+        ok("Ya está encendido" + (f" {dim(f'· {mode}')}" if mode else ""))
+        print()
         return 0
+
+    step = Spinner("Enviando la señal").start()
+    error = wake(user)
+    step.finish(not error, error or "Señal enviada")
+    if error:
+        print()
+        return 1
+
+    step = Spinner("Arrancando", boot_seconds()).start()
+    start = time.monotonic()
+    while not (on := is_on()) and time.monotonic() - start < WAKE_LIMIT:
+        time.sleep(1)
+    took = step.finish(on, "Encendido" if on else "No responde tras 3 min")
+    if not on:
+        print()
+        return 1
+    try:
+        BOOT_TIME.parent.mkdir(parents=True, exist_ok=True)
+        BOOT_TIME.write_text(f"{took:.0f}\n", encoding="utf-8")
+    except OSError:
+        pass
+
+    step = Spinner("Abriendo la sesión").start()
+    start = time.monotonic()
+    while not (ready := session_ready())[0] and time.monotonic() - start < SESSION_LIMIT:
+        time.sleep(1)
+    done, info = ready
+    step.finish(done, f"Sesión de {USERS[info['user']]} abierta" if done else "La sesión tarda, pero SSH ya funciona")
+    hint(f"Entra con Moonlight o con {bold('ssh desktop')}" if not ON_PI else "Ya puedes entrar con Moonlight o por SSH")
+    return 0
+
+
+def cmd_off() -> int:
+    header("apagar")
+    if not is_on():
+        ok("Ya está apagado (o sin conexión)")
+        print()
+        return 0
+    step = Spinner("Apagando").start()
     error = power_off()
-    print(error or "Apagando el sobremesa.", file=sys.stderr if error else sys.stdout)
-    return 1 if error else 0
+    if error:
+        step.finish(False, error)
+        print()
+        return 1
+    if ON_DESKTOP:
+        step.finish(True, "Apagándose")
+        print()
+        return 0
+    start, misses = time.monotonic(), 0
+    # One lost answer over mobile data doesn't mean it's off.
+    while misses < 2 and time.monotonic() - start < OFF_LIMIT:
+        misses = 0 if is_on() else misses + 1
+        time.sleep(1)
+    step.finish(misses >= 2, "Apagado" if misses >= 2 else "Sigue encendido: puede que algo le impida apagarse")
+    print()
+    return 0 if misses >= 2 else 1
+
+
+def current_mode() -> str:
+    """The user the remote mode is for, or "" in local mode."""
+    try:
+        return MODE_USER.read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+
+
+def step_units(label: str, done: str, *commands: list[str]) -> str:
+    """Runs systemctl commands as one step. Returns the error, if any."""
+    step = Spinner(label).start()
+    for command in commands:
+        code, _, err = run(["systemctl", *command], timeout=40)
+        if code != 0:
+            step.finish(False, f"{label}: ha fallado")
+            return last_line(err) or f"systemctl {' '.join(command)}"
+    step.finish(True, done)
+    return ""
+
+
+def set_mode(value: str) -> list[str]:
+    return ["--no-ask-password", "start", f"remote-play-mode@{value}.service"]
+
+
+def to_remote(user: str) -> str:
+    error = step_units("Preparando el modo remoto", "Modo remoto activado", set_mode(user))
+    if error:
+        return error
+    error = step_units("Cambiando la pantalla", "Pantalla, teclado y ratón apagados", ["--user", "restart", "remote-play-session.service"])
+    if error:
+        run(["systemctl", *set_mode("local")])
+        run(["systemctl", "--user", "start", "remote-play-local.service"])
+        return f"{error}\n    Se queda en modo local"
+    return step_units("Reiniciando Sunshine", "Moonlight listo", ["--user", "restart", "sunshine.service"])
+
+
+def to_local() -> str:
+    # The screen first: if the monitor doesn't come back, the remote mode stays as it was.
+    error = step_units("Encendiendo la pantalla", "Pantalla, teclado y ratón encendidos", ["--user", "start", "remote-play-local.service"])
+    if error:
+        return f"{error}\n    Sigue en modo remoto: ¿está encendido el monitor?"
+    return step_units("Quitando el modo remoto", "Modo local activado", set_mode("local"), ["--user", "stop", "remote-play-session.service"]) \
+        or step_units("Reiniciando Sunshine", "Moonlight listo", ["--user", "restart", "sunshine.service"])
+
+
+def cmd_change(target: str, sure: bool) -> int:
+    if not ON_DESKTOP:
+        header("cambiar de modo")
+        return fail("Solo funciona en el propio sobremesa" + (f": entra antes con {bold('ssh desktop')}" if WHERE == "mac" else ""))
+    user, me = current_mode(), getpass.getuser()
+    now = "remote" if user else "local"
+    target = target or ("local" if user else "remote")
+    names = {"local": "local", "remote": "remoto"}
+    header(f"modo {names[now]} → modo {names[target]}" if target != now else "cambiar de modo")
+    if target == now:
+        ok(f"Ya está en modo {names[now]}")
+        print()
+        return 0
+    if user and user != me:
+        return fail(f"El modo remoto es de {USERS.get(user, user)}: solo se puede cambiar desde su sesión")
+    if run(["systemctl", "--user", "is-active", "graphical-session.target"])[0] != 0:
+        return fail("No tienes la sesión abierta en el sobremesa: inicia sesión antes")
+
+    warnings = []
+    if read_info().get("stream") == "1":
+        warnings.append("Moonlight se desconectará: vuelve a entrar")
+    if target == "remote":
+        warnings += [
+            "La pantalla, el teclado y el ratón de aquí se apagan",
+            "Solo se podrá usar por SSH o Moonlight",
+            f"Se vuelve con {bold('desktop change')} por SSH",
+            "Si nadie lo usa en 30 min, se apaga solo",
+        ]
+    if warnings and not sure:
+        for line in warnings:
+            print(f"  {warn('!')} {line}")
+        if not sys.stdin.isatty():
+            return fail("Añade -y para confirmarlo")
+        if input(f"\n  ¿Seguir? {dim('[s/N]')} ").strip().lower() not in ("s", "si", "sí", "y", "yes"):
+            print()
+            return 1
+        print()
+
+    # Left half done if the connection drops in the middle otherwise.
+    signal.signal(signal.SIGHUP, signal.SIG_IGN)
+    error = to_remote(me) if target == "remote" else to_local()
+    if error:
+        return fail(error)
+    print()
+    return 0
 
 
 # Menu
@@ -268,7 +424,9 @@ def options(st: State) -> list[tuple[str, str, str]]:
         acts = [("Encender", "on"), ("Encender como Pablo", "on pablo")]
     elif not st.pending and st.on:
         acts = [("Apagar", "off"), ("Ver el monitor", "status")]
-        if not ON_PI:
+        if ON_DESKTOP:
+            acts.append(("Pasar a modo local" if current_mode() else "Pasar a modo remoto", "change"))
+        elif not ON_PI:
             acts += [("Entrar por SSH", "ssh"), ("Ver el escritorio (Moonlight)", "moonlight")]
     return [(str(i + 1), label, action) for i, (label, action) in enumerate(acts)] + [("q", "Salir", "quit")]
 
@@ -343,7 +501,7 @@ def menu(st: State) -> str:
             action = next((a for k, _, a in options(st) if k == key.lower()), "")
             if action != "off" and confirm_at:
                 confirm_at, st.message = 0.0, ""
-            if action in ("quit", "ssh", "status"):
+            if action in ("quit", "ssh", "status", "change"):
                 return action
             if action in ("on", "on pablo"):
                 st.start("on", "pablo" if action == "on pablo" else "miguel")
@@ -380,6 +538,8 @@ def main(argv: list[str]) -> int:
             st.say(monitor())
         if action == "ssh":
             os.execvp("ssh", ["ssh", "desktop"])
+        if action == "change":
+            return cmd_change("", False)
         return 0
     if argv[0] == "on" and len(argv) <= 2 and (len(argv) == 1 or argv[1] in USERS):
         return cmd_on(argv[1] if len(argv) == 2 else "miguel")
@@ -387,8 +547,12 @@ def main(argv: list[str]) -> int:
         return cmd_off()
     if argv == ["status"]:
         return cmd_status()
+    if argv[0] == "change":
+        rest = [a for a in argv[1:] if a not in ("-y", "--yes")]
+        if len(rest) <= 1 and all(a in MODES for a in rest):
+            return cmd_change(MODES[rest[0]] if rest else "", len(rest) < len(argv) - 1)
     if argv[0] in ("-h", "--help", "help"):
-        print(f"{Path(sys.argv[0]).name}: enciende y apaga el sobremesa. Sin nada más abre el menú.\n{USAGE}")
+        print(f"{Path(sys.argv[0]).name}: enciende, apaga y cambia de modo el sobremesa. Sin nada más abre el menú.\n{USAGE}")
         return 0
     print(USAGE, file=sys.stderr)
     return 2
@@ -398,4 +562,5 @@ if __name__ == "__main__":
     try:
         sys.exit(main(sys.argv[1:]))
     except KeyboardInterrupt:
+        print()
         sys.exit(130)

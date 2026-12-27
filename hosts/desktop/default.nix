@@ -28,9 +28,10 @@
   ];
 
   # Desktop-only Home Manager configs: ~/shared + Assetto Corsa presets for
-  # migueltaibo, and the RTX 4070 120 Hz MangoHud preset for desktop accounts.
+  # migueltaibo, the RTX 4070 120 Hz MangoHud preset and `desktop` for both accounts.
   home-manager.sharedModules = [
     ../../modules/home/desktop/mangohud.nix
+    ../../tools/desktop
   ];
   home-manager.users.migueltaibo = { config, ... }: {
     imports = [

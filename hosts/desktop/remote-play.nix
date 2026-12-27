@@ -1,6 +1,7 @@
 # Desktop remote gaming: Sunshine (NVENC via CUDA), Tailscale, Wake-on-LAN,
 # Tailscale-only SSH and headless remote-play orchestration (DP-4 off, local
-# keyboard/mouse off, auto-shutdown after 30 min idle).
+# keyboard/mouse off, auto-shutdown after 30 min idle). `desktop change`
+# (tools/desktop) switches between local and remote mode without rebooting.
 { config, lib, pkgs, pkgsUnstable, ... }:
 let
   run = "/run/remote-play";
@@ -42,18 +43,56 @@ let
 
   isRemote = ''[ -e ${run}/user ] && [ "$(cat ${run}/user)" = "$USER" ]'';
 
-  localInputOff = ''
+  localInput = enabled: ''
     ${hyprctl} devices -j | ${jq} -r '(.keyboards + .mice)[].name' |
       ${grep} -vE '^(libvirtualhid|hl-virtual-keyboard)' |
-      while read -r dev; do ${hyprctl} keyword "device[$dev]:enabled" false >/dev/null; done
+      while read -r dev; do ${hyprctl} keyword "device[$dev]:enabled" ${enabled} >/dev/null; done
+  '';
+
+  # Fails if the output isn't on after 5 s.
+  waitForOutput = name: ''
+    for _ in $(${pkgs.coreutils}/bin/seq 25); do
+      ${hyprctl} monitors -j | ${jq} -e 'any(.name == "${name}")' >/dev/null && break
+      ${pkgs.coreutils}/bin/sleep 0.2
+    done
+    ${hyprctl} monitors -j | ${jq} -e 'any(.name == "${name}")' >/dev/null ||
+      { echo "the ${name} output did not come up" >&2; exit 1; }
   '';
 
   session = pkgs.writeShellScript "remote-play-session" ''
     ${isRemote} || exit 0
     ${hyprctl} output create headless REMOTE
     ${hyprctl} keyword monitor REMOTE,1920x1080@60,0x0,1
+    ${waitForOutput "REMOTE"}
     ${hyprctl} keyword monitor DP-4,disable
-    ${localInputOff}
+    ${localInput "false"}
+  '';
+
+  # Back to the monitor, keyboard and mouse; REMOTE only goes once the monitor is on.
+  localSession = pkgs.writeShellScript "remote-play-local" ''
+    ${hyprctl} keyword monitor DP-4,preferred,auto,1
+    ${waitForOutput "DP-4"}
+    ${localInput "true"}
+    ${hyprctl} output remove REMOTE
+    ${hyprctl} keyword monitor DP-4,preferred,0x0,1
+    ${hyprctl} dispatch dpms on DP-4
+  '';
+
+  # Root's half of `desktop change`: local, or the user the remote mode is for.
+  setMode = pkgs.writeShellScript "remote-play-mode" ''
+    set -eu
+    PATH=${lib.makeBinPath [ pkgs.coreutils ]}
+    case "$1" in
+      local)
+        rm -f ${run}/user
+        echo local > ${machine}/mode ;;
+      migueltaibo | pablotaibo)
+        # Counts as use, so the idle shutdown starts from now and not from the boot.
+        date +%s > ${run}/active
+        echo "$1" > ${run}/user
+        echo "remote $1" > ${machine}/mode ;;
+      *) exit 2 ;;
+    esac
   '';
 
   stream = pkgs.writeShellScript "remote-play-stream" ''
@@ -63,8 +102,11 @@ let
     fps=''${SUNSHINE_CLIENT_FPS:-60}
     ${hyprctl} keyword monitor "REMOTE,''${w}x''${h}@''${fps},0x0,1"
     ${hyprctl} keyword monitor DP-4,disable
-    ${localInputOff}
+    ${localInput "false"}
   '';
+
+  # A restart cuts the stream without saying so.
+  sunshineEvents = "CLIENT (CONNECTED|DISCONNECTED)|Sunshine version";
 
   idle = pkgs.writeShellScript "remote-play-idle" ''
     PATH=${lib.makeBinPath [ pkgs.coreutils pkgs.gawk pkgs.iproute2 pkgs.procps config.systemd.package ]}
@@ -78,10 +120,10 @@ let
     fi
     since=$(( now - $(cut -d. -f1 /proc/uptime) ))
     last=$(journalctl -b -q _SYSTEMD_USER_UNIT=sunshine.service -o short-unix \
-      -g 'CLIENT (CONNECTED|DISCONNECTED)' | tail -n 1)
+      -g '${sunshineEvents}' | tail -n 1)
     case "$last" in
       *"CLIENT CONNECTED"*) exit 0 ;;
-      *"CLIENT DISCONNECTED"*) since=$(echo "$last" | awk '{ print int($1) }') ;;
+      ?*) since=$(echo "$last" | awk '{ print int($1) }') ;;
     esac
     active=$(cat ${run}/active 2>/dev/null || echo 0)
     [ "$active" -gt "$since" ] && since=$active
@@ -119,8 +161,9 @@ let
         peer != pi && !(peer == c[1] && port == c[2]) { n++ }
         END { print n + 0 }')"
     pgrep -x '\.claude-wrapped|claude' >/dev/null && echo claude=1
+    echo "moonlight=$(ss -Hltn 'sport = :47989' | awk 'END { print (NR > 0) }')"
     [ "$(systemctl --user is-active gta6 2>/dev/null)" = active ] && echo game=1
-    journalctl -b -q _SYSTEMD_USER_UNIT=sunshine.service -g 'CLIENT (CONNECTED|DISCONNECTED)' 2>/dev/null |
+    journalctl -b -q _SYSTEMD_USER_UNIT=sunshine.service -g '${sunshineEvents}' 2>/dev/null |
       tail -n 1 | awk '/CLIENT CONNECTED/ { print "stream=1" }'
     exit 0
   '';
@@ -197,6 +240,14 @@ in {
           subject.user == "migueltaibo") {
         return polkit.Result.YES;
       }
+      // `desktop change`: back to local, or to remote for whoever asks.
+      if (action.id == "org.freedesktop.systemd1.manage-units" &&
+          action.lookup("verb") == "start" &&
+          (subject.user == "migueltaibo" || subject.user == "pablotaibo") &&
+          (action.lookup("unit") == "remote-play-mode@local.service" ||
+           action.lookup("unit") == "remote-play-mode@" + subject.user + ".service")) {
+        return polkit.Result.YES;
+      }
     });
   '';
 
@@ -215,6 +266,14 @@ in {
     };
   };
 
+  systemd.services."remote-play-mode@" = {
+    description = "Switch between local and remote mode (%i)";
+    serviceConfig = {
+      Type = "oneshot";
+      ExecStart = "${setMode} %i";
+    };
+  };
+
   environment.etc."sddm.conf.d/remote-play.conf".source = "${run}/sddm.conf";
 
   systemd.user.services.remote-play-session = {
@@ -228,6 +287,14 @@ in {
       Type = "oneshot";
       RemainAfterExit = true;
       ExecStart = session;
+    };
+  };
+
+  systemd.user.services.remote-play-local = {
+    description = "Local mode: monitor and local input back on, no headless output";
+    serviceConfig = {
+      Type = "oneshot";
+      ExecStart = localSession;
     };
   };
 
