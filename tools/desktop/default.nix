@@ -1,5 +1,5 @@
 # `desktop`: menu to turn the NixOS desktop on and off and watch its live monitor
-# (also `desktop on [miguel|pablo]` / `off` / `status`), for the Mac, the Pi and the
+# (also `desktop on [miguel|pablo]` / `off` / `status` / `chrome`), for the Mac, the Pi and the
 # desktop itself, where `desktop change` also switches it between local and remote
 # mode. It wakes through the Pi's `wol`; the desktop's half is
 # hosts/desktop/remote-play.nix.

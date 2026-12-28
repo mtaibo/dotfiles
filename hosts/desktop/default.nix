@@ -7,6 +7,7 @@
     ../../modules/nixos/gaming/eac.nix
     ../../modules/nixos/gaming/fortnite.nix
     ./audio.nix
+    ./chrome.nix
     ./cooling.nix
     ./rgb.nix
     ./remote-play.nix

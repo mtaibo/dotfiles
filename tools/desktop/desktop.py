@@ -27,7 +27,7 @@ ON_PI, ON_DESKTOP = WHERE == "pi", WHERE == "desktop"
 HOST = "100.72.243.69"
 SSH_PORT, SUNSHINE_PORT = 22, 47989
 WAKE_LIMIT, SESSION_LIMIT, OFF_LIMIT = 180, 40, 90
-USAGE = "uso: desktop [on [miguel|pablo] | off [-y] | status | change [local|remoto]]"
+USAGE = "uso: desktop [on [miguel|pablo] | off [-y] | status | chrome | change [local|remoto]]"
 USERS = {"miguel": "Miguel", "migueltaibo": "Miguel", "pablo": "Pablo", "pablotaibo": "Pablo"}
 
 MODES = {"local": "local", "normal": "local", "remoto": "remote", "remote": "remote", "ssh": "remote"}
@@ -216,6 +216,19 @@ def hint(text: str) -> None:
 
 def confirm(question: str) -> bool:
     return input(f"\n  {question} {dim('[s/N]')} ").strip().lower() in ("s", "si", "sí", "y", "yes")
+
+
+def cmd_chrome() -> int:
+    """Opens Chrome on the desktop's own screen, for Claude and Antigravity to drive."""
+    header("abrir Chrome")
+    if not is_on():
+        return fail(f"Está apagado (o sin conexión): enciéndelo con {bold('desktop on')}")
+    code, out, err = control("chrome")
+    if code != 0:
+        return fail(f"No se pudo abrir: {last_line(err) or 'el sobremesa no responde'}")
+    ok("Ya estaba abierto" if "already" in out else "Chrome abierto en la pantalla del sobremesa")
+    hint(f"En Claude, {bold('/chrome')} lo conecta. Para tocarlo tú, entra con Moonlight")
+    return 0
 
 
 def boot_seconds() -> float:
@@ -598,6 +611,8 @@ def main(argv: list[str]) -> int:
         return cmd_off(len(argv) == 2)
     if argv == ["status"]:
         return cmd_status()
+    if argv == ["chrome"]:
+        return cmd_chrome()
     if argv[0] == "change":
         rest = [a for a in argv[1:] if a not in ("-y", "--yes")]
         if len(rest) <= 1 and all(a in MODES for a in rest):

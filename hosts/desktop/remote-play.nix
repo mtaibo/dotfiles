@@ -139,7 +139,7 @@ let
     fi
   '';
 
-  # `desktop-control info|status|sessions|off`: what the `desktop` command (tools/desktop)
+  # `desktop-control info|status|chrome|sessions|off`: what the `desktop` command (tools/desktop)
   # asks this computer. As the Pi's forced SSH command, it's all its key can do.
   control = pkgs.writeShellScriptBin "desktop-control" ''
     PATH=${lib.makeBinPath [ pkgs.coreutils pkgs.gawk pkgs.iproute2 pkgs.procps config.systemd.package ]}
@@ -152,8 +152,14 @@ let
       sessions | "sessions catch" | "sessions close "*)
         read -r _ action ref <<< "$SSH_ORIGINAL_COMMAND"
         PATH=/run/current-system/sw/bin exec /etc/profiles/per-user/migueltaibo/bin/crc-remote "''${action:-list}" ''${ref:+"$ref"} ;;
+      # Chrome on this screen for Claude (chrome.nix): SSH sessions don't have one.
+      chrome | */bin/desktop-control\ chrome)
+        systemctl --user is-active --quiet graphical-session.target ||
+          { echo "no tienes la sesión abierta en el sobremesa" >&2; exit 1; }
+        pgrep -u "$(id -u)" -x chrome >/dev/null && { echo already; exit 0; }
+        exec systemd-run --user --quiet --collect /etc/profiles/per-user/migueltaibo/bin/google-chrome-stable ;;
       info | "desktop-control info" | */bin/desktop-control\ info) ;;
-      *) echo "usage: desktop-control info|status|sessions [catch|close <session>]|off" >&2; exit 2 ;;
+      *) echo "usage: desktop-control info|status|chrome|sessions [catch|close <session>]|off" >&2; exit 2 ;;
     esac
     echo "mode=$(cat ${machine}/mode 2>/dev/null || { [ -e ${run}/user ] && echo "remote $(cat ${run}/user)"; } || echo local)"
     echo "uptime=$(cut -d. -f1 /proc/uptime)"
@@ -235,7 +241,7 @@ in {
   networking.firewall.interfaces.tailscale0.allowedTCPPorts = [ 22 ];
   users.users.migueltaibo.openssh.authorizedKeys.keyFiles = [ ../../assets/ssh/authorized_keys ];
   # The Pi may only ask for the state, list and close Claude's sessions, watch the
-  # monitor (hence the pty) and shut it down, never open a shell.
+  # monitor (hence the pty), open Chrome and shut it down, never open a shell.
   users.users.migueltaibo.openssh.authorizedKeys.keys =
     map (key: ''from="${piAddress}",restrict,pty,command="${control}/bin/desktop-control" ${key}'') controlKeys;
   environment.systemPackages = [ control ];
