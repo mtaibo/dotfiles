@@ -1,4 +1,4 @@
-"""dot-bridge: the only thing TP-Dot's key can run on a computer (its forced SSH command).
+"""dot-bridge: the only thing TPDot's key can run on a computer (its forced SSH command).
 
 The server is not trusted. It can ask how the computer is and list Claude's sessions. Anything that
 changes something needs a passkey's signature, which is checked HERE against keys pinned on this
@@ -8,7 +8,7 @@ session, on this computer, once, within 90 seconds.
     over SSH:  state | ask <action> [session] | do  (the signature, as JSON, on stdin)
     by hand:   trust <code> | keys | untrust <id> | lock | unlock | log
 
-Settings: ~/.config/tp-dot/bridge.json. Passkeys, log and lock: ~/.local/state/tp-dot (0700).
+Settings: ~/.config/tpdot/bridge.json. Passkeys, log and lock: ~/.local/state/tpdot (0700).
 """
 
 from __future__ import annotations
@@ -27,8 +27,8 @@ import time
 from pathlib import Path
 
 HOME = Path.home()
-CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or HOME / ".config") / "tp-dot/bridge.json"
-STATE = Path(os.environ.get("XDG_STATE_HOME") or HOME / ".local/state") / "tp-dot"
+CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or HOME / ".config") / "tpdot/bridge.json"
+STATE = Path(os.environ.get("XDG_STATE_HOME") or HOME / ".local/state") / "tpdot"
 LIVES = 90
 MAX_PENDING = 20
 MAX_BODY = 16 * 1024
@@ -96,7 +96,7 @@ def log(text: str) -> None:
 def config() -> dict:
     c = read(CONFIG, None)
     if not isinstance(c, dict):
-        raise Refused("this computer has no TP-Dot settings")
+        raise Refused("this computer has no TPDot settings")
     for need in ("name", "rp_id", "origins", "actions"):
         if not c.get(need):
             raise Refused(f"the settings lack {need}")
@@ -155,7 +155,7 @@ def in_use(c: dict) -> str:
 
 def check(c: dict, action: str, ref: str) -> None:
     if (STATE / "locked").exists():
-        raise Refused("TP-Dot is locked on this computer")
+        raise Refused("TPDot is locked on this computer")
     if action not in ACTIONS or action not in c["actions"]:
         raise Refused("no such action here")
     if ACTIONS[action] != bool(ref) or (ref and not REF.fullmatch(ref)):
@@ -243,15 +243,18 @@ def do(c: dict, body: bytes) -> dict:
 def trust(code: str) -> str:
     sent = json.loads(unb64(code))
     if sent.get("rp") != config()["rp_id"]:
-        raise Refused(f"that passkey was made at another address: open TP-Dot at https://{config()['rp_id']}/tp-dot/")
-    key = {"id": b64(unb64(sent["id"])), "public": b64(unb64(sent["public"])), "added": time.strftime("%Y-%m-%d")}
+        raise Refused(f"those passkeys are of another address: open TPDot at https://{config()['rp_id']}/dot/")
     from cryptography.hazmat.primitives.serialization import load_der_public_key
-    load_der_public_key(unb64(key["public"]))
+    new = [{"id": b64(unb64(k["id"])), "public": b64(unb64(k["public"])), "added": time.strftime("%Y-%m-%d")} for k in sent["keys"]]
+    for key in new:
+        load_der_public_key(unb64(key["public"]))
+    ids = [k["id"] for k in new]
     state_dir()
     with locked():
-        write(STATE / "passkeys.json", [k for k in keys() if k["id"] != key["id"]] + [key])
-    log(f"trust {key['id'][:12]}")
-    return f"Trusted: {key['id'][:12]}"
+        write(STATE / "passkeys.json", [k for k in keys() if k["id"] not in ids] + new)
+    said = ", ".join(i[:12] for i in ids)
+    log(f"trust {said}")
+    return f"Trusted: {said}"
 
 
 def by_hand(argv: list[str]) -> int:

@@ -8,7 +8,7 @@ let
   keysIn = file: lib.filter (k: k != "") (lib.splitString "\n" (builtins.readFile file));
   # The Pi's keys that may only control this computer. `goto claves` renews them.
   controlKeys = keysIn ../../assets/ssh/control_keys;
-  dotKeys = keysIn ../../assets/ssh/tp_dot_keys; # TP-Dot's, only for tools/dot-bridge
+  dotKeys = keysIn ../../assets/ssh/tpdot_keys; # TPDot's, only for tools/dot-bridge
   dotBridge = "/etc/profiles/per-user/migueltaibo/bin/dot-bridge serve";
 in {
   # `mac` toggles lid sleep without a password prompt.

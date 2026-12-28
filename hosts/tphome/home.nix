@@ -11,6 +11,9 @@ let
     server=1.1.1.1
     server=8.8.8.8
     address=/tp.home/100.117.91.125
+    # TPCloud's public name, straight here for the tailnet: `local` keeps Cloudflare's other records out.
+    address=/cloud.migueltaibo.com/100.117.91.125
+    local=/cloud.migueltaibo.com/
   '';
 
   dnsmasqService = pkgs.writeText "dnsmasq.service" ''
