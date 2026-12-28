@@ -30,6 +30,7 @@ SSH_DIR = Path.home() / ".ssh"
 REPO = Path.home() / ("Dotfiles" if IS_MAC else "dotfiles")
 ALLOWED = "assets/ssh/authorized_keys"  # they can enter every computer
 CONTROL = "assets/ssh/control_keys"  # the Pi's, only to control the desktop and the Mac
+DOT = "assets/ssh/tpdot_keys"  # TPDot's, only for dot-bridge on every computer
 PI_ADDRESS = "100.117.91.125"
 USAGE = """uso: goto [desktop | mac | pi] [comando]
 
@@ -328,7 +329,7 @@ def valid_public(text: str) -> str:
 
 def read_keys() -> list[Key]:
     out = []
-    for file in (ALLOWED, CONTROL):
+    for file in (ALLOWED, CONTROL, DOT):
         path = REPO / file
         for line in path.read_text(encoding="utf-8").splitlines() if path.is_file() else []:
             if parsed := parse_key(line):
@@ -407,7 +408,7 @@ def sync() -> None:
 
 
 def unpublished() -> bool:
-    files = ("--", ALLOWED, CONTROL)
+    files = ("--", ALLOWED, CONTROL, DOT)
     return git("diff", "--quiet", "HEAD", *files)[0] != 0 or git("diff", "--quiet", "@{u}...HEAD", *files)[0] != 0
 
 
@@ -426,8 +427,8 @@ def publish(message: str) -> bool:
         print()
     step = Spinner("Subiendo la lista a GitHub").start()
     code, err = 0, ""
-    if git("diff", "--quiet", "HEAD", "--", ALLOWED, CONTROL)[0] != 0:
-        code, out, err = git("commit", "--quiet", "-m", message, "--", ALLOWED, CONTROL)
+    if git("diff", "--quiet", "HEAD", "--", ALLOWED, CONTROL, DOT)[0] != 0:
+        code, out, err = git("commit", "--quiet", "-m", message, "--", ALLOWED, CONTROL, DOT)
         err = err or out
     if code == 0:
         code, _, err = git("push", "--quiet")
@@ -477,7 +478,7 @@ def survey() -> dict[str, Found]:
 
 
 def wanted(device: Device, keys: list[Key]) -> set[str]:
-    return {k.public for k in keys if k.file == ALLOWED or device.key != "pi"}
+    return {k.public for k in keys if k.file != CONTROL or device.key != "pi"}
 
 
 def outdated(keys: list[Key], found: dict[str, Found]) -> list[Device]:
@@ -500,7 +501,7 @@ def show(keys: list[Key], found: dict[str, Found]) -> None:
     for key in keys:
         last = max((r.used.get(key.fingerprint, 0) for r in reports), default=0)
         used = f"usada {day(last)}" if last else f"sin uso desde el {day(since)}" if since else "uso desconocido"
-        notes = [n for n, on in (("este equipo", key.public in mine), ("solo control", key.file == CONTROL)) if on]
+        notes = [n for n, on in (("este equipo", key.public in mine), ("solo control", key.file == CONTROL), ("solo TPDot", key.file == DOT)) if on]
         dot = green("●") if last else dim("○")
         print(f"  {dot} {bold(key.name.ljust(size))}  {used}{dim('  ' + ', '.join(notes)) if notes else ''}")
     print()

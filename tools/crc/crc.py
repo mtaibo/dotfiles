@@ -217,6 +217,7 @@ def ask(device: Device) -> tuple[list[Session], str]:
 
 
 REF = re.compile(r"\w[\w-]*")
+FOLDER = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,79}")
 
 
 def remote(args: list[str]) -> int:
@@ -233,6 +234,19 @@ def remote(args: list[str]) -> int:
         found = sessions()
         print("Claude no responde" if found is None else catch_all(found))
         return 0
+    if args == ["folders"]:
+        print(json.dumps(list(folders())))
+        return 0
+    if len(args) == 2 and args[0] == "new":
+        folder = folders().get(args[1])
+        error = start(["--name", args[1], "--spawn", "same-dir"], str(folder)) if folder else "Esa carpeta no está entre tus proyectos"
+        if error:
+            release()
+            print(error)
+            return 1
+        awake = stay_awake()
+        print(f"{args[1]}: abierta, síguela en la app de Claude" + (f" · {awake}" if awake else ""))
+        return 0
     if len(args) == 2 and args[0] in ("open", "close") and REF.fullmatch(args[1]):
         s = Session(args[1], "", "tmux" if args[1].startswith(PREFIX) else "background", args[1])
         if args[0] == "open":
@@ -240,7 +254,7 @@ def remote(args: list[str]) -> int:
         said = close(s)
         print(said)
         return 0 if said.endswith(": cerrada") else 1
-    print("usage: crc-remote list | catch | open <session> | close <session>", file=sys.stderr)
+    print("usage: crc-remote list | folders | catch | new <folder> | open <session> | close <session>", file=sys.stderr)
     return 2
 
 
@@ -342,19 +356,29 @@ def trust(name: str, screen: str) -> bool:
     return True
 
 
-def start(args: list[str]) -> str:
+def folders() -> dict[str, Path]:
+    """Where TPDot may start a session: his projects and the dotfiles, by name."""
+    home = Path.home()
+    projects = sorted((d for w in ("Workspace", "workspace") for d in home.glob(f"{w}/*") if d.is_dir()), key=lambda d: d.name.lower())
+    dotfiles = [d for d in (home / "Dotfiles", home / "dotfiles") if d.is_dir()][:1]
+    # On the Mac both spellings are the same folder.
+    return {d.name: d for d in [*dotfiles, *projects] if FOLDER.fullmatch(d.name)}
+
+
+def start(args: list[str], cwd: str = "") -> str:
     """`claude remote-control` in this folder, answering its first questions. Returns the error, if any."""
     try:
-        name = launch(["claude", "remote-control", *args], os.getcwd())
+        name = launch(["claude", "remote-control", *args], cwd or os.getcwd())
     except RuntimeError as e:
         return str(e)
-    answered = set()
+    answered, connected = set(), False
     for _ in range(30):
         time.sleep(1)
         if is_dead(name):
             break
         screen = screen_of(name)
-        if "Connected" in screen or "space to show QR" in screen:
+        connected = "Connected" in screen or "space to show QR" in screen
+        if connected:
             break
         if trust(name, screen):
             continue
@@ -366,7 +390,7 @@ def start(args: list[str]) -> str:
     if is_dead(name):
         return f"Claude no ha arrancado: {discard(name)}"
     settled(name)
-    return ""
+    return "" if connected else "Claude ha arrancado, pero no termina de conectarse: míralo con crc"
 
 
 def alive(pid: int) -> bool:

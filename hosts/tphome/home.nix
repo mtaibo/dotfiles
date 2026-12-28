@@ -16,6 +16,11 @@ let
     local=/cloud.migueltaibo.com/
   '';
 
+  authorizedKeys = pkgs.writeText "authorized_keys" (builtins.readFile ../../assets/ssh/authorized_keys
+    + lib.concatMapStrings (key: ''
+      from="100.117.91.125",restrict,command="/home/migueltaibo/.nix-profile/bin/dot-bridge serve" ${key}
+    '') (lib.filter (k: k != "") (lib.splitString "\n" (builtins.readFile ../../assets/ssh/tpdot_keys))));
+
   dnsmasqService = pkgs.writeText "dnsmasq.service" ''
     [Unit]
     Description=dnsmasq DNS forwarder
@@ -38,6 +43,7 @@ in {
     ../../modules/home/base.nix
     ../../tools/desktop
     ../../tools/mac
+    ../../tools/dot-bridge
   ];
 
   home.packages = with pkgs; [
@@ -81,9 +87,10 @@ in {
   home.file.".terminfo/x/xterm-kitty".source = "${pkgs.kitty.terminfo}/share/terminfo/x/xterm-kitty";
 
   # Deterministic SSH authorized_keys from the repo (works offline, matches desktop).
+  # TPDot's key, from this same computer, only reaches tools/dot-bridge.
   home.activation.setupSshKeys = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
     $DRY_RUN_CMD mkdir -p "$HOME/.ssh"
-    $DRY_RUN_CMD install -m 600 ${../../assets/ssh/authorized_keys} "$HOME/.ssh/authorized_keys"
+    $DRY_RUN_CMD install -m 600 ${authorizedKeys} "$HOME/.ssh/authorized_keys"
   '';
 
   home.activation.suppressMotd = lib.hm.dag.entryAfter [ "writeBoundary" ] ''

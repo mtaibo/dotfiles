@@ -34,9 +34,12 @@ MAX_PENDING = 20
 MAX_BODY = 16 * 1024
 # A session's reference is an argument of a command: never something that looks like an option.
 REF = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_-]{0,79}")
-# Every action there is, and whether it's about one session. Which command each runs is written in
+FOLDER = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,79}")
+# Every action there is, and whether it's about one session (`open`: one folder of this computer's
+# own list). `open` starts Claude with nothing asked of it and takes no text or options from the
+# server: only the owner's Claude account can then talk to it. Which command each runs is written in
 # this computer's settings; one that isn't there doesn't exist here.
-ACTIONS = {"off": False, "off-anyway": False, "catch": False, "close": True}
+ACTIONS = {"off": False, "off-anyway": False, "catch": False, "close": True, "open": True}
 
 
 class Refused(Exception):
@@ -127,6 +130,18 @@ def info(c: dict) -> dict[str, str]:
     return {k: v[:200] for k, v in pairs if re.fullmatch(r"[a-z_]{1,30}", k)}
 
 
+def folders(c: dict) -> list[str]:
+    """Where a session may be started, by name."""
+    if "open" not in c["actions"] or not c.get("folders"):
+        return []
+    code, out = run(c["folders"])
+    try:
+        listed = json.loads(out) if code == 0 else []
+    except ValueError:
+        return []
+    return [f for f in listed if isinstance(f, str) and FOLDER.fullmatch(f)] if isinstance(listed, list) else []
+
+
 def state(c: dict) -> dict:
     sessions = None
     if c.get("sessions"):
@@ -134,7 +149,7 @@ def state(c: dict) -> dict:
         with contextlib.suppress(ValueError):
             sessions = json.loads(out) if code == 0 else None
     return {
-        "name": c["name"], "info": info(c), "sessions": sessions, "locked": (STATE / "locked").exists(),
+        "name": c["name"], "info": info(c), "sessions": sessions, "folders": folders(c), "locked": (STATE / "locked").exists(),
         "passkeys": len(keys()), "actions": [a for a in ACTIONS if a in c["actions"]],
     }
 
@@ -158,8 +173,10 @@ def check(c: dict, action: str, ref: str) -> None:
         raise Refused("TPDot is locked on this computer")
     if action not in ACTIONS or action not in c["actions"]:
         raise Refused("no such action here")
-    if ACTIONS[action] != bool(ref) or (ref and not REF.fullmatch(ref)):
+    if ACTIONS[action] != bool(ref) or (ref and action != "open" and not REF.fullmatch(ref)):
         raise Refused("that isn't a session")
+    if action == "open" and ref not in folders(c):
+        raise Refused("that isn't one of its folders")
 
 
 def ask(c: dict, action: str, ref: str = "") -> dict:
