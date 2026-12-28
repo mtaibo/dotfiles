@@ -1,5 +1,6 @@
 """Dotfiles CLI: clean, TPCloud-styled update, version and log commands."""
 
+import getpass
 import json
 import os
 import re
@@ -178,6 +179,10 @@ class ProgressBar:
         self._done_builds = 0
         self._build_start: float | None = None
 
+        # Set while sudo asks for the password, so the bar doesn't draw over it
+        self._paused_at: float | None = None
+        self._draw = threading.Lock()
+
         self._lock = threading.Lock()
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._run, daemon=True)
@@ -199,9 +204,31 @@ class ProgressBar:
             self._stage_start = now
         self._label = label
 
+    def _ask_password(self) -> None:
+        with self._draw:
+            if self._paused_at is None:
+                self._paused_at = time.monotonic()
+            if IS_TTY:
+                sys.stdout.write(f"\r\x1b[2K  {dim(f'Password for {getpass.getuser()}: ')}")
+                sys.stdout.flush()
+
+    def _resume(self) -> None:
+        with self._draw, self._lock:
+            if self._paused_at is not None:
+                # The wait isn't part of how long the update takes
+                waited = time.monotonic() - self._paused_at
+                self._start += waited
+                self._stage_start += waited
+                self._paused_at = None
+
     def feed(self, raw_line: str) -> None:
         line = strip_ansi(raw_line)
         low = line.lower()
+
+        if low.startswith("sudo: password needed") or (self._paused_at is not None and "try again" in low):
+            self._ask_password()
+            return
+        self._resume()
 
         with self._lock:
             m_fetch = re.search(r"these (\d+) paths? will be fetched", low)
@@ -320,6 +347,9 @@ class ProgressBar:
     def _run(self) -> None:
         i = 0
         while not self._stop.is_set():
+            if self._paused_at is not None:
+                self._stop.wait(0.08)
+                continue
             label, pct, elapsed, eta = self._compute()
             frame = accent(SPINNER_FRAMES[i % len(SPINNER_FRAMES)])
             wide, label_width, bar_width = bar_layout()
@@ -328,8 +358,10 @@ class ProgressBar:
             meta = fmt_seconds(elapsed)
             if eta is not None:
                 meta = f"{meta} · {fmt_eta(eta)}" if wide else fmt_eta(eta)
-            sys.stdout.write(f"\r\x1b[2K  {frame} {label[:label_width]:<{label_width}} {bar}  {pct_s}  {dim(meta)}")
-            sys.stdout.flush()
+            with self._draw:
+                if self._paused_at is None:
+                    sys.stdout.write(f"\r\x1b[2K  {frame} {label[:label_width]:<{label_width}} {bar}  {pct_s}  {dim(meta)}")
+                    sys.stdout.flush()
             i += 1
             self._stop.wait(0.08)
 
@@ -349,6 +381,7 @@ class ProgressBar:
             return out
 
     def finish(self, ok: bool, message: str) -> float:
+        self._resume()
         elapsed = time.monotonic() - self._start
         self._stop.set()
         if IS_TTY:

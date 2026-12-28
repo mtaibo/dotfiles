@@ -108,7 +108,12 @@ in {
       && /usr/bin/systemctl is-active --quiet dnsmasq 2>/dev/null; then
       echo "setupDnsmasq: up to date"
     else
-      $DRY_RUN_CMD /usr/bin/sudo bash -c "
+      # `dotfiles update` waits for this line to stop its bar and ask; sudo's own
+      # prompt would be drawn over.
+      if [ -z "$DRY_RUN_CMD" ] && ! /usr/bin/sudo -n true 2>/dev/null; then
+        echo "sudo: password needed to set up dnsmasq"
+      fi
+      $DRY_RUN_CMD /usr/bin/sudo -p "" bash -c "
         mkdir -p /etc/dnsmasq.d /run/dnsmasq
         ln -sf '$target' /usr/local/bin/dnsmasq
         install -m 644 ${dnsmasqConf} /etc/dnsmasq.d/tphome.conf
