@@ -166,7 +166,9 @@ def sessions() -> list[Session] | None:
         open_ids.add(s.sid)
         found.append(s)
     used = {s.ref for s in found}
-    found += [Session("Esperando respuesta", "", "tmux", ref, asking=True) for ref in sorted(set(panes.values()) - used)]
+    for ref in sorted(set(panes.values()) - used):
+        title = tmux("display-message", "-p", "-t", f"={ref}:", "#{@crc-title}")[1].strip()
+        found.append(Session(title or "Esperando respuesta", "", "tmux", ref, asking=True))
     for d in listed:
         if d.get("kind") != "background" or not d.get("id") or d.get("sessionId") in open_ids:
             continue
@@ -280,7 +282,7 @@ def release(ending: str = "") -> None:
 
 # ── Sessions ────────────────────────────────────────────────────────────────
 
-def launch(cmd: list[str], cwd: str) -> str:
+def launch(cmd: list[str], cwd: str, title: str = "") -> str:
     """Runs `cmd` in a new tmux session that tells crc when it ends. Returns its name."""
     name = f"{PREFIX}{int(time.time())}-{os.getpid()}"
     while tmux("has-session", "-t", f"={name}")[0] == 0:
@@ -290,6 +292,9 @@ def launch(cmd: list[str], cwd: str) -> str:
                         ";", "set-option", "-t", name, "remain-on-exit", "on")
     if code:
         raise RuntimeError(last_line(err) or "tmux no arranca")
+    if title:
+        # Claude doesn't list a session until its first questions are answered.
+        tmux("set-option", "-t", f"={name}:", "@crc-title", title)
     return name
 
 
@@ -318,6 +323,25 @@ YES_NO = re.compile(r"\[[yY]/[nN]\]|\([yY]/[nN]\)")
 ENTER = re.compile(r"1\. *(Yes|Sí)|Trust .*\?|Do you trust|Press Enter to continue")
 
 
+TRUST = re.compile(r"\s*(❯)?\s*(?:\d\.\s*)?Yes, I trust this folder\s*")
+ASKING = re.compile(r"enter to confirm", re.I)
+
+
+def asks(screen: str) -> bool:
+    """Whether Claude shows a question. Only its last line counts: the conversation above may say the same."""
+    return bool(ASKING.search(last_line(screen)))
+
+
+def trust(name: str, screen: str) -> bool:
+    """Says yes to "do you trust this folder?", one key per call. Returns whether it was being asked.
+    In the home folder Claude asks every time, and "No, exit" comes selected."""
+    option = next((m for m in map(TRUST.fullmatch, screen.splitlines()) if m), None)
+    if not option or not asks(screen):
+        return False
+    tmux("send-keys", "-t", f"={name}:", "Enter" if option[1] else "Down")
+    return True
+
+
 def start(args: list[str]) -> str:
     """`claude remote-control` in this folder, answering its first questions. Returns the error, if any."""
     try:
@@ -332,6 +356,8 @@ def start(args: list[str]) -> str:
         screen = screen_of(name)
         if "Connected" in screen or "space to show QR" in screen:
             break
+        if trust(name, screen):
+            continue
         asked = [line for line in screen.splitlines() if YES_NO.search(line) or ENTER.search(line)]
         prompt = re.sub(r"([])]) *[yYnN]? *$", r"\1", asked[-1]) if asked else ""
         if prompt and prompt not in answered:
@@ -349,9 +375,6 @@ def alive(pid: int) -> bool:
         return True
     except OSError:
         return False
-
-
-ASKING = re.compile(r"enter to confirm", re.I)
 
 
 def catch(s: Session) -> tuple[bool, str]:
@@ -377,23 +400,27 @@ def catch(s: Session) -> tuple[bool, str]:
         # Stopping may be what makes Claude save it under its own id.
         saved = saved_as(s.ref, s.sid) or saved
     try:
-        name = launch(["claude", "--resume", saved, "--remote-control", s.name, *options_of(s.ref, saved)], s.cwd)
+        name = launch(["claude", "--resume", saved, "--remote-control", s.name, *options_of(s.ref, saved)], s.cwd, s.name)
     except RuntimeError as e:
         return False, restore(s, str(e))
-    asks = False
-    for _ in range(40):
+    asking = connected = False
+    for _ in range(60):
         time.sleep(0.5)
         if is_dead(name):
             return False, restore(s, discard(name))
         screen = screen_of(name)
-        asks = bool(ASKING.search(screen))
-        if asks or "remote-control is active" in screen:
+        if trust(name, screen):
+            continue
+        asking, connected = asks(screen), "remote-control is active" in screen
+        if asking or connected:
             break
     settled(name)
     if saved != s.sid:
         # Its entry would look like another session to pick up.
         run(["claude", "rm", s.ref], 30, ENV)
-    return True, f"{s.name} te hace una pregunta: ábrela" if asks else ""
+    if asking:
+        return True, f"{s.name} te hace una pregunta: ábrela"
+    return True, "" if connected else f"{s.name}: el móvil aún no se ha conectado"
 
 
 def restore(s: Session, why: str) -> str:
