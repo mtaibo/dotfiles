@@ -7,8 +7,11 @@ let
   run = "/run/remote-play";
   machine = "/run/tpcloud-machine"; # TPCloud's Machines reads this computer's mode from its `mode` file
   piAddress = "100.117.91.125"; # tphome over Tailscale
+  keysIn = file: lib.filter (k: k != "") (lib.splitString "\n" (builtins.readFile file));
   # The Pi's keys that may only control this computer. `goto claves` renews them.
-  controlKeys = lib.filter (k: k != "") (lib.splitString "\n" (builtins.readFile ../../assets/ssh/control_keys));
+  controlKeys = keysIn ../../assets/ssh/control_keys;
+  dotKeys = keysIn ../../assets/ssh/tp_dot_keys; # TP-Dot's, only for tools/dot-bridge
+  dotBridge = "/etc/profiles/per-user/migueltaibo/bin/dot-bridge serve";
   wakeUrl = "http://192.168.1.160:8770/wake"; # tphome, hosts/tphome/home.nix
   hyprctl = "${config.programs.hyprland.package}/bin/hyprctl";
   jq = "${pkgs.jq}/bin/jq";
@@ -243,7 +246,8 @@ in {
   # The Pi may only ask for the state, list and close Claude's sessions, watch the
   # monitor (hence the pty), open Chrome and shut it down, never open a shell.
   users.users.migueltaibo.openssh.authorizedKeys.keys =
-    map (key: ''from="${piAddress}",restrict,pty,command="${control}/bin/desktop-control" ${key}'') controlKeys;
+    map (key: ''from="${piAddress}",restrict,pty,command="${control}/bin/desktop-control" ${key}'') controlKeys
+    ++ map (key: ''from="${piAddress}",restrict,command="${dotBridge}" ${key}'') dotKeys;
   environment.systemPackages = [ control ];
 
   security.polkit.extraConfig = ''

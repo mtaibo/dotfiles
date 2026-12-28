@@ -5,6 +5,7 @@
     ../../modules/home/blender.nix
     ../../tools/desktop
     ../../tools/mac
+    ../../tools/dot-bridge
     ../../modules/home/browsers/firefox-darwin.nix
     ../../modules/home/darwin/swift-apps.nix
   ];

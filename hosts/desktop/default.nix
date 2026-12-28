@@ -42,6 +42,7 @@
       ../../modules/home/blender.nix
       ../../modules/home/desktop/assetto-corsa.nix
       ../../tools/mac
+      ../../tools/dot-bridge
     ];
     home.file."shared".source = config.lib.file.mkOutOfStoreSymlink "/mnt/shared";
   };
