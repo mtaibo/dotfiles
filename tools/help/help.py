@@ -61,7 +61,7 @@ TOOLS = [
         "Mantiene el MacBook despierto con la tapa cerrada, para dejar a Claude u otra cosa trabajando y entrar por SSH. Vigila la temperatura y la batería, y lo deja dormir si algo va mal.",
         [
             ("mac", "abre el menú"),
-            ("mac on [2h | 90m]", "lo activa, si quieres solo durante un rato"),
+            ("mac on [2h | 90m]", "lo activa, si quieres solo durante un rato; si duerme, cuando despierte"),
             ("mac off", "vuelve a dormirse al cerrar la tapa"),
             ("mac status", "enseña cómo está"),
             ("mac claude", "abre las sesiones de Claude del Mac"),

@@ -27,12 +27,16 @@ BIN = f"/etc/profiles/per-user/{USER}/bin"
 STATE = Path(f"/Users/{USER}/.local/state/mac/awake")
 # Written by the guard (root): that it's alive and why it last put the Mac to sleep.
 REPORT = Path("/var/run/mac-guard.json")
+# On the other computers: a `mac on` waiting for the Mac to wake up. Gone after a reboot.
+WAITING = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}") / "mac-waiting.json"
 
 HOURS, MAX_HOURS = 8, 24
 CPU_LIMIT, BATTERY_HEAT, HEAT_SECONDS = 95, 45, 120
 LOW_BATTERY = 20
 TICK = 30
+WAIT_HOURS = 2
 
+ASLEEP = "○ Dormido, apagado o sin conexión"
 USAGE = "uso: mac [on [2h | 90m] | off | status | claude]"
 
 if IS_MAC:
@@ -103,6 +107,10 @@ def guard_alive() -> bool:
 
 def enable(seconds: float, by: str) -> str:
     """Returns the error, if any."""
+    # Just awake, the guard needs a moment to report again.
+    patience = time.monotonic() + 8
+    while not guard_alive() and time.monotonic() < patience:
+        time.sleep(0.5)
     if not guard_alive():
         return "El vigilante de temperatura no está funcionando: haz update en el Mac"
     until, state = time.time() + seconds, read_state()
@@ -176,7 +184,10 @@ def watch_lid(seconds: float, dark: bool) -> bool:
     """Waits, turning the screen off when the lid is closed: with sleep disabled macOS leaves it on.
     Once each time, so whoever turns it on from outside keeps it. Returns whether it did."""
     end = time.monotonic() + seconds
-    while (left := end - time.monotonic()) > 0:
+    # The monotonic clock stops while the Mac sleeps. Once awake again, the guard reports at once:
+    # it may only be awake for a few seconds, and `mac on` needs to know the guard is alive.
+    offset = time.time() - time.monotonic()
+    while (left := end - time.monotonic()) > 0 and time.time() - time.monotonic() - offset < 10:
         if not read_state():
             time.sleep(min(left, 5))
             dark = False
@@ -268,7 +279,64 @@ def switch(on: bool, seconds: float = HOURS * 3600) -> str:
     if IS_MAC:
         return enable(seconds, "miguel") if on else disable("miguel")
     code, out, err = remote(f"on {int(seconds // 60)}m" if on else "off")
+    if code == 255 and "denied" not in err or "timed out" in err:
+        return ASLEEP  # it fell asleep halfway
     return "" if code == 0 else last_line(err) or last_line(out) or "El Mac no responde"
+
+
+# ── Asleep: waiting for it to wake up, from the other computers ─────────────
+# Plugged in, macOS wakes up for a few seconds about every 15 minutes; not every time is long enough to answer.
+
+def read_waiting() -> dict:
+    """{"pid", "seconds", "until"} while a `mac on` is waiting."""
+    waiting = read_json(WAITING)
+    try:
+        os.kill(waiting["pid"], 0)
+    except (KeyError, TypeError, OSError):
+        return {}
+    return waiting
+
+
+def start_waiting(seconds: float) -> str:
+    """Leaves it waiting in the background, in place of any other. Returns the error, if any."""
+    try:
+        WAITING.unlink(missing_ok=True)
+        job = subprocess.Popen([sys.executable, os.path.abspath(__file__), "wait"], stdin=subprocess.DEVNULL,
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        tmp = WAITING.with_suffix(".tmp")
+        tmp.write_text(json.dumps({"pid": job.pid, "seconds": seconds, "until": time.time() + WAIT_HOURS * 3600}))
+        tmp.replace(WAITING)
+    except OSError as e:
+        return f"No se pudo dejar esperando: {e}"
+    return ""
+
+
+def stop_waiting() -> bool:
+    was = bool(read_waiting())
+    WAITING.unlink(missing_ok=True)
+    return was
+
+
+def wait_and_enable() -> int:
+    """The background half: it goes on for as long as the file names it."""
+    def mine() -> dict:
+        waiting = read_json(WAITING)
+        return waiting if waiting.get("pid") == os.getpid() else {}
+
+    patience = time.monotonic() + 5
+    while not mine() and time.monotonic() < patience:
+        time.sleep(0.1)
+    while (waiting := mine()) and time.time() < waiting["until"]:
+        if is_up() and not switch(True, waiting["seconds"]):
+            if mine():
+                WAITING.unlink(missing_ok=True)
+            elif not read_waiting():
+                switch(False)  # cancelled while it was being turned on
+            return 0
+        time.sleep(1)
+    if waiting:
+        WAITING.unlink(missing_ok=True)
+    return 1
 
 
 def session(action: str) -> str:
@@ -283,6 +351,10 @@ def session(action: str) -> str:
     if cut:
         return "Se ha cortado la conexión con el Mac"
     return "" if code == 0 or not action else "No se pudo abrir: haz update en el Mac"
+
+
+def waiting_line(waiting: dict) -> str:
+    return f"Esperando a que despierte para activarlo {fmt_duration(waiting['seconds'])} (hasta las {time.strftime('%H:%M', time.localtime(waiting['until']))})"
 
 
 def headline(info: dict[str, str]) -> tuple[str, str]:
@@ -317,9 +389,6 @@ def details(info: dict[str, str]) -> list[tuple[str, str]]:
 
 # ── Commands ────────────────────────────────────────────────────────────────
 
-ASLEEP = "○ Dormido, apagado o sin conexión"
-
-
 def parse_duration(text: str) -> float | None:
     m = re.fullmatch(r"(\d{1,4})(h|m)", text)
     seconds = int(m.group(1)) * (3600 if m.group(2) == "h" else 60) if m else 0
@@ -329,6 +398,8 @@ def parse_duration(text: str) -> float | None:
 def summary() -> int:
     if not is_up():
         print(ASLEEP)
+        if waiting := read_waiting():
+            print(f"  {waiting_line(waiting)}")
         return 0
     info = read_info()
     print(headline(info)[0])
@@ -339,6 +410,14 @@ def summary() -> int:
 
 def cmd_on(seconds: float) -> int:
     error = switch(True, seconds) if is_up() else ASLEEP
+    if error == ASLEEP:
+        error = start_waiting(seconds)
+        if not error:
+            print("El Mac está dormido o sin conexión. Se activará en cuanto despierte.")
+            print(f"Enchufado puede tardar media hora. Lo intenta durante {WAIT_HOURS} h, aunque cierres esto; mac off lo cancela.")
+            return 0
+    elif not error:
+        stop_waiting()
     if error:
         print(error, file=sys.stderr)
         return 1
@@ -348,6 +427,9 @@ def cmd_on(seconds: float) -> int:
 
 
 def cmd_off() -> int:
+    if stop_waiting() and not is_up():
+        print("Cancelado: ya no se activará cuando despierte.")
+        return 0
     error = switch(False) if is_up() else ASLEEP
     print(error or "Vuelve a dormirse como siempre al cerrar la tapa.", file=sys.stderr if error else sys.stdout)
     return 1 if error else 0
@@ -374,6 +456,7 @@ class State:
         self.up: bool | None = None
         self.info: dict[str, str] = {}
         self.busy = ""
+        self.waiting: dict = {}
         self.message = Message()
         self.wakeup = threading.Event()
 
@@ -381,6 +464,7 @@ class State:
         misses = 0
         while True:
             up = is_up()
+            self.waiting = read_waiting()
             # One lost answer over mobile data doesn't mean it's asleep.
             misses = 0 if up else misses + 1
             if up:
@@ -395,6 +479,7 @@ class State:
         self.busy = "Activando…" if on else "Desactivando…"
 
         def job() -> None:
+            stop_waiting()
             error = switch(on, hours * 3600)
             self.info = (read_info() if not error and on else {}) or self.info
             if not on and not error:
@@ -408,6 +493,8 @@ class State:
 
 def options(st: State) -> list[tuple[str, str, str]]:
     acts: list[tuple[str, str]] = []
+    if st.up is False and not st.busy:
+        acts = [("Dejar de esperar", "cancel")] if st.waiting else [(f"Activarlo cuando despierte ({HOURS} h)", "wait")]
     if st.up and not st.busy:
         if st.info.get("awake") == "1":
             acts = [("Volver a dormir como siempre", "off")]
@@ -433,7 +520,7 @@ def menu(st: State) -> str:
                 head = headline(st.info) if st.up else (ASLEEP, "90")
             lines = [("MACBOOK", "title"), ("", ""), head, ("", "")]
             lines += [(f"[{key}] {label}", "key") for key, label, _ in options(st)]
-            extra = details(st.info) if st.up else []
+            extra = details(st.info) if st.up else [(waiting_line(st.waiting), "33")] if st.waiting else []
             lines += ([("", "")] if extra else []) + extra + [("", ""), st.message.line()]
             term.draw(lines)
             key = term.key()
@@ -444,6 +531,14 @@ def menu(st: State) -> str:
                 return action
             if action in ("on", "on 2"):
                 st.start(True, 2 if action == "on 2" else HOURS)
+            elif action == "wait":
+                error = start_waiting(HOURS * 3600)
+                st.waiting = read_waiting()
+                st.message.say(error or "Puedes cerrar esto: sigue esperando")
+            elif action == "cancel":
+                stop_waiting()
+                st.waiting = {}
+                st.message.say("Cancelado")
             elif action == "off":
                 # Asleep with the lid closed, nobody can wake it from outside.
                 if st.info.get("lid") == "closed" and time.monotonic() - confirm > 5:
@@ -492,6 +587,8 @@ def main(argv: list[str]) -> int:
         for key, value in read_info().items():
             print(f"{key}={value}")
         return 0
+    if not IS_MAC and argv == ["wait"]:
+        return wait_and_enable()
     if IS_MAC and argv == ["control"]:
         return cmd_control()
     if IS_MAC and argv == ["guard"]:
