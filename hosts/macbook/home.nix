@@ -14,6 +14,10 @@
   home.file."Library/Services/OpenKittyFullscreen.workflow".source =
     ../../assets/macos/OpenKittyFullscreen.workflow;
 
+  # Over SSH, macOS's zsh looks up the terminal before TERMINFO_DIRS is set and never
+  # looks again; ~/.terminfo is always searched. macOS names the folder in hex (78 = x).
+  home.file.".terminfo/78/xterm-kitty".source = "${pkgs.kitty.terminfo}/share/terminfo/78/xterm-kitty";
+
   # Update Kitty's icon and refresh the Dock only when the icon actually changed.
   home.activation.setKittyIcon = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
     KITTY_APP="$HOME/Applications/Home Manager Apps/kitty.app"
