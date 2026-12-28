@@ -66,6 +66,7 @@ TOOLS = [
             ("mac off", "vuelve a dormirse al cerrar la tapa"),
             ("mac status", "enseña cómo está"),
             ("mac claude", "abre las sesiones de Claude del Mac"),
+            ("mac keychain", "desbloquea el llavero al entrar por SSH, para git, gh y firmar apps"),
         ],
         where="el Mac, el sobremesa y la Raspberry",
     ),

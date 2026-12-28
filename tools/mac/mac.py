@@ -37,7 +37,7 @@ TICK = 30
 WAIT_HOURS = 2
 
 ASLEEP = "○ Dormido, apagado o sin conexión"
-USAGE = "uso: mac [on [2h | 90m] | off | status | claude]"
+USAGE = "uso: mac [on [2h | 90m] | off | status | claude | keychain]"
 
 if IS_MAC:
     # SSH's forced command and launchd start with almost no PATH.
@@ -548,6 +548,23 @@ def menu(st: State) -> str:
                     st.start(False)
 
 
+def cmd_keychain() -> int:
+    """Over SSH the login keychain stays locked, and git, gh and code signing need it."""
+    if not IS_MAC:
+        print("Solo en el propio Mac: entra antes con ssh y ejecútalo ahí.", file=sys.stderr)
+        return 1
+    keychain = Path.home() / "Library/Keychains/login.keychain-db"
+    if subprocess.run(["security", "unlock-keychain", str(keychain)]).returncode != 0:
+        print("El llavero sigue bloqueado", file=sys.stderr)
+        return 1
+    print("Llavero desbloqueado")
+    if subprocess.run(["gh", "auth", "status"], capture_output=True).returncode != 0:
+        print("GitHub no responde o no acepta la sesión: prueba gh auth login", file=sys.stderr)
+        return 1
+    print("GitHub: sesión correcta")
+    return 0
+
+
 def main(argv: list[str]) -> int:
     interactive = sys.stdin.isatty() and sys.stdout.isatty()
     if not argv:
@@ -583,6 +600,8 @@ def main(argv: list[str]) -> int:
         error = session("claude") if is_up() else ASLEEP
         print(error, end="\n" if error else "", file=sys.stderr)
         return 1 if error else 0
+    if argv == ["keychain"]:
+        return cmd_keychain()
     if argv == ["info"]:
         for key, value in read_info().items():
             print(f"{key}={value}")
