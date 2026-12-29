@@ -152,7 +152,7 @@ let
       status | */bin/desktop-control\ status)
         PATH=/run/current-system/sw/bin exec /etc/profiles/per-user/migueltaibo/bin/status ;;
       # Claude's sessions for the Pi's `crc`: listed, picked up or closed, never opened.
-      sessions | "sessions catch" | "sessions close "*)
+      sessions | "sessions catch" | "sessions catch auto" | "sessions close "*)
         read -r _ action ref <<< "$SSH_ORIGINAL_COMMAND"
         PATH=/run/current-system/sw/bin exec /etc/profiles/per-user/migueltaibo/bin/crc-remote "''${action:-list}" ''${ref:+"$ref"} ;;
       # Chrome on this screen for Claude (chrome.nix): SSH sessions don't have one.
@@ -162,7 +162,7 @@ let
         pgrep -u "$(id -u)" -x chrome >/dev/null && { echo already; exit 0; }
         exec systemd-run --user --quiet --collect /etc/profiles/per-user/migueltaibo/bin/google-chrome-stable ;;
       info | "desktop-control info" | */bin/desktop-control\ info) ;;
-      *) echo "usage: desktop-control info|status|chrome|sessions [catch|close <session>]|off" >&2; exit 2 ;;
+      *) echo "usage: desktop-control info|status|chrome|sessions [catch [auto]|close <session>]|off" >&2; exit 2 ;;
     esac
     echo "mode=$(cat ${machine}/mode 2>/dev/null || { [ -e ${run}/user ] && echo "remote $(cat ${run}/user)"; } || echo local)"
     echo "uptime=$(cut -d. -f1 /proc/uptime)"

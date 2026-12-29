@@ -230,16 +230,17 @@ def remote(args: list[str]) -> int:
         # Homes differ between macOS and Linux.
         print(json.dumps([{**asdict(s), "cwd": "~" + s.cwd[len(home):] if (s.cwd + "/").startswith(home + "/") else s.cwd} for s in found]))
         return 0
-    if args == ["catch"]:
+    if args in (["catch"], ["catch", "auto"]):
         found = sessions()
-        print("Claude no responde" if found is None else catch_all(found))
+        # "auto": what crc picks up by itself, not the stopped ones.
+        print("Claude no responde" if found is None else catch_all(idle(found) if args[1:] else found))
         return 0
     if args == ["folders"]:
         print(json.dumps(list(folders())))
         return 0
     if len(args) == 2 and args[0] == "new":
         folder = folders().get(args[1])
-        error = start(["--name", args[1], "--spawn", "same-dir"], str(folder)) if folder else "Esa carpeta no está entre tus proyectos"
+        error = start([], str(folder), args[1]) if folder else "Esa carpeta no está entre tus proyectos"
         if error:
             release()
             print(error)
@@ -250,11 +251,11 @@ def remote(args: list[str]) -> int:
     if len(args) == 2 and args[0] in ("open", "close") and REF.fullmatch(args[1]):
         s = Session(args[1], "", "tmux" if args[1].startswith(PREFIX) else "background", args[1])
         if args[0] == "open":
-            return 1 if enter(s) else 0
+            return 0 if enter(s)[0] else 1
         said = close(s)
         print(said)
         return 0 if said.endswith(": cerrada") else 1
-    print("usage: crc-remote list | folders | catch | new <folder> | open <session> | close <session>", file=sys.stderr)
+    print("usage: crc-remote list | folders | catch [auto] | new <folder> | open <session> | close <session>", file=sys.stderr)
     return 2
 
 
@@ -333,10 +334,6 @@ def settled(name: str) -> None:
     tmux("set-option", "-t", f"={name}:", "remain-on-exit", "off")
 
 
-YES_NO = re.compile(r"\[[yY]/[nN]\]|\([yY]/[nN]\)")
-ENTER = re.compile(r"1\. *(Yes|Sí)|Trust .*\?|Do you trust|Press Enter to continue")
-
-
 TRUST = re.compile(r"\s*(❯)?\s*(?:\d\.\s*)?Yes, I trust this folder\s*")
 ASKING = re.compile(r"enter to confirm", re.I)
 
@@ -365,31 +362,36 @@ def folders() -> dict[str, Path]:
     return {d.name: d for d in [*dotfiles, *projects] if FOLDER.fullmatch(d.name)}
 
 
-def start(args: list[str], cwd: str = "") -> str:
-    """`claude remote-control` in this folder, answering its first questions. Returns the error, if any."""
-    try:
-        name = launch(["claude", "remote-control", *args], cwd or os.getcwd())
-    except RuntimeError as e:
-        return str(e)
-    answered, connected = set(), False
-    for _ in range(30):
-        time.sleep(1)
+def ready(name: str) -> tuple[str, bool, bool]:
+    """Waits up to 30 s for Claude in tmux to have Remote Control on, saying yes to trusting the folder.
+    Returns (why it closed, if it did; whether it asks something; whether it's connected)."""
+    for _ in range(60):
+        time.sleep(0.5)
         if is_dead(name):
-            break
+            return discard(name), False, False
         screen = screen_of(name)
-        connected = "Connected" in screen or "space to show QR" in screen
-        if connected:
-            break
         if trust(name, screen):
             continue
-        asked = [line for line in screen.splitlines() if YES_NO.search(line) or ENTER.search(line)]
-        prompt = re.sub(r"([])]) *[yYnN]? *$", r"\1", asked[-1]) if asked else ""
-        if prompt and prompt not in answered:
-            answered.add(prompt)
-            tmux("send-keys", "-t", f"={name}:", *(["y"] if YES_NO.search(prompt) else []), "Enter")
-    if is_dead(name):
-        return f"Claude no ha arrancado: {discard(name)}"
+        asking, connected = asks(screen), "remote-control is active" in screen
+        if asking or connected:
+            settled(name)
+            return "", asking, connected
     settled(name)
+    return "", False, False
+
+
+def start(args: list[str], cwd: str = "", title: str = "") -> str:
+    """A normal Claude session with Remote Control, in tmux in this folder: open it from crc to use it
+    here, and from the phone. Returns the error, if any."""
+    try:
+        name = launch(["claude", *args, "--remote-control", *([title] if title else [])], cwd or os.getcwd(), title or "Sesión nueva")
+    except RuntimeError as e:
+        return str(e)
+    died, asking, connected = ready(name)
+    if died:
+        return f"Claude no ha arrancado: {died}"
+    if asking:
+        return "Claude te hace una pregunta: ábrela con crc"
     return "" if connected else "Claude ha arrancado, pero no termina de conectarse: míralo con crc"
 
 
@@ -401,50 +403,42 @@ def alive(pid: int) -> bool:
         return False
 
 
-def catch(s: Session) -> tuple[bool, str]:
-    """Moves a background session to tmux with Remote Control. Returns whether it did and what to tell."""
+def catch(s: Session) -> tuple[str, str]:
+    """Moves a background session to tmux with Remote Control. Returns its tmux session ("" if it
+    didn't) and what to tell."""
     if not os.path.isdir(s.cwd):
-        return False, f"{s.name}: ya no existe {s.cwd}"
+        return "", f"{s.name}: ya no existe {s.cwd}"
     # Nothing is stopped until it's certain that it can go on.
     saved = saved_as(s.ref, s.sid)
     if not saved:
-        return False, f"{s.name}: Claude aún no la ha guardado, sigue en segundo plano"
+        return "", f"{s.name}: Claude aún no la ha guardado, sigue en segundo plano"
     if any(x.sid == saved and x.where != "background" for x in sessions() or []):
-        return False, f"{s.name}: ya está abierta en otra terminal"
+        return "", f"{s.name}: ya está abierta en otra terminal"
     if s.pid:
         code, out, err = run(["claude", "stop", s.ref], 30, ENV)
         if code:
-            return False, f"{s.name}: {last_line(err) or last_line(out)}"
+            return "", f"{s.name}: {last_line(err) or last_line(out)}"
         for _ in range(40):
             if not alive(s.pid):
                 break
             time.sleep(0.25)
         else:
-            return False, f"{s.name}: no se detiene"
+            return "", f"{s.name}: no se detiene"
         # Stopping may be what makes Claude save it under its own id.
         saved = saved_as(s.ref, s.sid) or saved
     try:
         name = launch(["claude", "--resume", saved, "--remote-control", s.name, *options_of(s.ref, saved)], s.cwd, s.name)
     except RuntimeError as e:
-        return False, restore(s, str(e))
-    asking = connected = False
-    for _ in range(60):
-        time.sleep(0.5)
-        if is_dead(name):
-            return False, restore(s, discard(name))
-        screen = screen_of(name)
-        if trust(name, screen):
-            continue
-        asking, connected = asks(screen), "remote-control is active" in screen
-        if asking or connected:
-            break
-    settled(name)
+        return "", restore(s, str(e))
+    died, asking, connected = ready(name)
+    if died:
+        return "", restore(s, died)
     if saved != s.sid:
         # Its entry would look like another session to pick up.
         run(["claude", "rm", s.ref], 30, ENV)
     if asking:
-        return True, f"{s.name} te hace una pregunta: ábrela"
-    return True, "" if connected else f"{s.name}: el móvil aún no se ha conectado"
+        return name, f"{s.name} te hace una pregunta: ábrela"
+    return name, "" if connected else f"{s.name}: el móvil aún no se ha conectado"
 
 
 def restore(s: Session, why: str) -> str:
@@ -458,11 +452,17 @@ def waiting(found: list[Session]) -> list[Session]:
     return [s for s in found if s.where == "background" and not s.busy]
 
 
+def idle(found: list[Session]) -> list[Session]:
+    """The background sessions crc picks up by itself: running and not in the middle of something.
+    Stopped ones only with `r`, they may have been stopped on purpose."""
+    return [s for s in waiting(found) if s.pid and not s.asking]
+
+
 def catch_all(found: list[Session]) -> str:
     """Moves every background session that isn't in the middle of something. Returns what to tell."""
     todo, busy = waiting(found), sum(s.where == "background" and s.busy for s in found)
     results = [catch(s) for s in todo]
-    done = sum(ok for ok, _ in results)
+    done = sum(bool(name) for name, _ in results)
     parts = [f"{done} {'sesión pasada' if done == 1 else 'sesiones pasadas'} a tmux"] if done else []
     if busy:
         parts.append(f"{busy} sigue{'n' if busy > 1 else ''} trabajando en segundo plano")
@@ -514,19 +514,75 @@ def close(s: Session) -> str:
     return f"{s.name}: cerrada" if code == 0 else f"{s.name}: {clean(last_line(err) or last_line(out) or 'no se pudo cerrar')}"
 
 
-def enter(s: Session) -> str:
-    """Opens a session in this terminal until it's left. Returns the error, if any."""
+SENT_AWAY = re.compile(r"backgrounded · (\w[\w-]*)")
+
+
+# Not in tmux: its server goes away with its last session.
+AWAY = Path.home() / ".cache" / "crc"
+
+
+def mark_sent_away(pane: str) -> bool:
+    """Run as Claude leaves a tmux pane: after /bg its last words name the background session,
+    kept for `enter` to pick it up again."""
+    name = tmux("display-message", "-p", "-t", pane, "#{session_name}")[1].strip()
+    found = SENT_AWAY.findall(tmux("capture-pane", "-p", "-J", "-t", pane)[1])
+    if not (name.startswith(PREFIX) and found):
+        return False
+    AWAY.mkdir(parents=True, exist_ok=True)
+    (AWAY / name).write_text(found[-1])
+    return True
+
+
+def sent_away(name: str) -> Session | None:
+    """The background session this tmux session's Claude became with /bg, if it did."""
+    file = AWAY / name
+    try:
+        ref = file.read_text().strip()
+        file.unlink()
+    except OSError:
+        return None
+    for _ in range(10):
+        away = next((x for x in sessions() or [] if x.where == "background" and x.ref == ref), None)
+        if away and away.pid:
+            return away
+        time.sleep(0.5)
+    return None
+
+
+def enter(s: Session) -> tuple[bool, str]:
+    """Opens a session in this terminal: /exit closes it, /bg (or ctrl-b d) leaves it running with
+    Remote Control. Returns whether it opened and what to tell."""
     if s.device != HERE:
         device = next(d for d in OTHERS if d.key == s.device)
         code, cut = ssh_open(device.host, f"{device.program} open {s.ref}")
         if cut:
-            return f"Se ha cortado la conexión con {device.name}"
-        return "" if code == 0 else f"No se pudo abrir {s.name} en {device.name}"
+            return False, f"Se ha cortado la conexión con {device.name}"
+        return code == 0, "" if code == 0 else f"No se pudo abrir {s.name} en {device.name}"
+    ref, said = s.ref, ""
     if s.where == "background":
-        cmd = ["claude", "attach", s.ref]
-    else:
-        cmd = ["tmux", "switch-client" if os.environ.get("TMUX") else "attach-session", "-t", f"={s.ref}"]
-    return "" if subprocess.run(cmd, env=ENV).returncode == 0 else f"No se pudo abrir {s.name}"
+        # What another computer asks for comes with only the id.
+        s = next((x for x in sessions() or [] if x.where == "background" and x.ref == s.ref), s)
+        if s.busy or s.asking or not s.cwd:
+            # Moving it would cut what it's doing: Claude's own view, ctrl-z to come back.
+            ok = subprocess.run(["claude", "attach", s.ref], env=ENV).returncode == 0
+            return ok, "" if ok else f"No se pudo abrir {s.name}"
+        ref, said = catch(s)
+        if not ref:
+            return False, said
+        stay_awake()
+    cmd = ["tmux", "switch-client" if os.environ.get("TMUX") else "attach-session", "-t", f"={ref}"]
+    if subprocess.run(cmd, env=ENV).returncode != 0:
+        return False, said or f"No se pudo abrir {s.name}"
+    if os.environ.get("TMUX") or tmux("has-session", "-t", f"={ref}")[0] == 0:
+        return True, ""
+    # Closed: with /exit it's gone, with /bg it's back in the background and goes back to tmux.
+    away = sent_away(ref)
+    if not away:
+        return True, ""
+    name, said = catch(away)
+    if name:
+        stay_awake()
+    return True, said or f"{away.name}: sigue abierta, con Remote Control"
 
 
 # ── Menu ────────────────────────────────────────────────────────────────────
@@ -545,19 +601,47 @@ class State:
         self.busy = ""
         self.message = Message()
         self.wakeup = threading.Event()
+        self.inside = False  # a session is open in this terminal
+        self.quitting = False
+        self.tried: set[tuple[str, str]] = set()
+        self.lock = threading.Lock()
 
     def poll(self) -> None:
         while True:
             found = sessions()
             self.failed = found is None
             self.mine = found if found is not None else self.mine
+            self.pick_up()
             self.wakeup.wait(5)
             self.wakeup.clear()
 
     def poll_others(self) -> None:
         while True:
             self.theirs, self.wrong = ask_all()
+            self.pick_up()
             time.sleep(8)
+
+    def pick_up(self) -> None:
+        """Moves to tmux, by itself, what was left with /bg on any computer. Once per session: if it
+        can't, `r` is still there."""
+        with self.lock:
+            if self.busy or self.inside or self.quitting:
+                return
+            todo = [s for s in idle(self.found) if (s.device, s.ref) not in self.tried]
+            if not todo:
+                return
+            self.tried |= {(s.device, s.ref) for s in todo}
+            mine = [s for s in todo if s.device == HERE]
+            others = [d for d in OTHERS if any(s.device == d.key for s in todo)]
+
+            def job() -> str:
+                said = [catch_all(mine)] if mine else []
+                for device in others:
+                    code, out, err = call(device, "catch", "auto", timeout=180)
+                    said.append(f"{device.name}: {clean(last_line(out) or last_line(err) or 'no responde')}")
+                return " · ".join(said)
+
+            self.do("Recogiendo lo que dejaste con /bg…", job)
 
     @property
     def found(self) -> list[Session]:
@@ -698,12 +782,18 @@ def menu(st: State) -> Session | None:
             found = st.found
             lines, reachable, pending = view(st, shutil.get_terminal_size().columns)
             in_tmux = any(s.where == "tmux" and s.device == HERE for s in found)
+            if st.quitting and not st.busy:
+                return None
             term.draw(lines)
             key = term.key()
             if key is None:
                 continue
             if key == "q":
-                return None
+                if not st.busy:
+                    return None
+                # Leaving halfway could leave a session stopped.
+                st.quitting = True
+                st.message.say("Sales en cuanto termine")
             if st.busy:
                 continue
             chosen = st.chosen
@@ -753,9 +843,16 @@ def main(argv: list[str]) -> int:
         threading.Thread(target=st.poll, daemon=True).start()
         threading.Thread(target=st.poll_others, daemon=True).start()
         while chosen := menu(st):
-            st.message.say(enter(chosen))
+            with st.lock:
+                st.inside = True
+            while st.busy:  # what started just before the key
+                time.sleep(0.1)
+            st.message.say(enter(chosen)[1])
+            st.inside = False
             st.wakeup.set()
-        return 0
+        # Without waiting for the other computers' answers still on their way.
+        sys.stdout.flush()
+        os._exit(0)
     if argv in (["close"], ["--close"]):
         print(close_all())
         return 0
@@ -767,7 +864,9 @@ def main(argv: list[str]) -> int:
         return remote(argv[1:])
     if len(argv) == 2 and argv[0] == "ended":
         # Its own pane is still there while this runs.
-        release(tmux("display-message", "-p", "-t", argv[1], "#{session_name}")[1].strip())
+        # After /bg it's going back to tmux: the Mac shouldn't sleep meanwhile.
+        if not mark_sent_away(argv[1]):
+            release(tmux("display-message", "-p", "-t", argv[1], "#{session_name}")[1].strip())
         return 0
     if argv[:1] in (["-h"], ["--help"], ["help"]):
         print(USAGE)

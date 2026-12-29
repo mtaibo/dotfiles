@@ -1,7 +1,8 @@
 # `crc`: menu of the Claude sessions that keep running with the terminal closed,
-# on this computer and, over SSH, on the others. Picks up the ones left with /bg
-# and moves them to tmux with Remote Control; on the Mac it also turns on the
-# lid-closed mode (`mac`, modules/darwin/lid-closed.nix).
+# on this computer and, over SSH, on the others. Each one is a normal Claude in
+# tmux with Remote Control: enter opens it here, /exit closes it, and what's left
+# with /bg goes back to tmux by itself; on the Mac it also turns on the lid-closed
+# mode (`mac`, modules/darwin/lid-closed.nix).
 { pkgs, ... }:
 let
   crc = import ../lib { inherit pkgs; } "crc" { };
