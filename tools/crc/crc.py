@@ -1,6 +1,7 @@
 """crc: Claude sessions that keep running with the terminal closed, in tmux and reachable from the phone,
 on this computer and on the others."""
 
+import fcntl
 import json
 import os
 import platform
@@ -13,6 +14,7 @@ import sys
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
@@ -23,13 +25,15 @@ IS_MAC = sys.platform == "darwin"
 # Injected by tools/lib at build time.
 ON_PI = "@onPi@" == "1"
 PREFIX = "crc-"
-USAGE = """uso: crc [start [opciones] | catch | close]
+USAGE = """uso: crc [start [opciones] | catch | close | watch]
 
   (nada)   abre el menú, con las sesiones de todos los equipos
   start    nueva sesión en esta carpeta, para seguirla desde el móvil
            (dentro, ctrl-q la deja abierta y vuelve aquí)
   catch    recoge en todos los equipos las sesiones que dejaste con /bg y las pasa a tmux
-  close    cierra todas las de tmux de este equipo (también crc --close)"""
+  close    cierra todas las de tmux de este equipo (también crc --close)
+  watch    lo que corre solo en cada equipo: recoge lo que dejas con /bg y,
+           en el Mac, lo mantiene despierto mientras alguna trabaja"""
 
 NAMES = {"desktop": "Sobremesa", "macbook": "Mac", "tphome": "Raspberry"}
 HERE = "macbook" if IS_MAC else "tphome" if ON_PI else platform.node().split(".")[0]
@@ -59,7 +63,8 @@ OTHERS = [d for d in (
 ) if d.key != HERE]
 
 # Over SSH there may be almost no PATH.
-os.environ["PATH"] = ":".join([os.environ.get("PATH", ""), _USER_BIN, os.path.expanduser("~/.nix-profile/bin"), "/run/current-system/sw/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"])
+# Nix's first: the Pi also has Debian's older tmux, which can't talk to the running server.
+os.environ["PATH"] = ":".join([_USER_BIN, os.path.expanduser("~/.nix-profile/bin"), "/run/current-system/sw/bin", os.environ.get("PATH", ""), "/usr/bin", "/bin", "/usr/sbin", "/sbin"])
 
 # Started from inside Claude Code, its variables would make the new session think it's a child.
 ENV = {k: v for k, v in os.environ.items() if not k.startswith("CLAUDE") or k == "CLAUDE_CONFIG_DIR"}
@@ -254,6 +259,10 @@ def remote(args: list[str]) -> int:
         awake = stay_awake()
         print(f"{args[1]}: abierta, síguela en la app de Claude" + (f" · {awake}" if awake else ""))
         return 0
+    if len(args) >= 3 and args[0] == "rename" and REF.fullmatch(args[1]):
+        s = next((x for x in sessions() or [] if x.ref == args[1]), None)
+        print(rename(s, " ".join(args[2:])) if s else "Esa sesión ya no está")
+        return 0
     if len(args) == 2 and args[0] in ("open", "close") and REF.fullmatch(args[1]):
         s = Session(args[1], "", "tmux" if args[1].startswith(PREFIX) else "background", args[1])
         if args[0] == "open":
@@ -261,7 +270,7 @@ def remote(args: list[str]) -> int:
         said = close(s)
         print(said)
         return 0 if said.endswith(": cerrada") else 1
-    print("usage: crc-remote list | folders | catch [auto] | new <folder> | open <session> | close <session>", file=sys.stderr)
+    print("usage: crc-remote list | folders | catch [auto] | new <folder> | open <session> | close <session> | rename <session> <name>", file=sys.stderr)
     return 2
 
 
@@ -307,13 +316,15 @@ BAR, BAR_TEXT, BAR_DIM = "#1f4e79", "#ffffff", "#a8d1ff"
 
 
 def keyboard() -> None:
-    """Shift+Enter has to reach Claude as itself, and ctrl-q leaves a crc session running."""
+    """Keys for Claude in tmux, and ctrl-q to leave a crc session running. Shift+Enter comes from
+    kitty as Esc+Enter (modules/home/terminal/kitty.nix)."""
     tmux("set-option", "-s", "extended-keys", "on")
     tmux("set-option", "-s", "extended-keys-format", "csi-u")
     # Claude asks for it, to know when its terminal is in front.
     tmux("set-option", "-g", "focus-events", "on")
-    if "extkeys" not in tmux("show-options", "-s", "terminal-features")[1]:
-        tmux("set-option", "-as", "terminal-features", "xterm*:extkeys")
+    # Asking kitty for extended keys (2.18.0) broke Shift+Tab: back to tmux's own list.
+    if "extkeys" in tmux("show-options", "-s", "terminal-features")[1]:
+        tmux("set-option", "-su", "terminal-features")
     tmux("bind-key", "-n", "C-q", "if-shell", "-F", f"#{{m:{PREFIX}*,#{{session_name}}}}", "detach-client", "send-keys C-q")
 
 
@@ -463,9 +474,30 @@ def take_over(s: Session) -> tuple[str, str]:
     return saved, ""
 
 
+CACHE = Path.home() / ".cache" / "crc"
+
+
+@contextmanager
+def one_at_a_time():
+    """The menu, `crc watch` and a crc pane may go for the same session at once."""
+    CACHE.mkdir(parents=True, exist_ok=True)
+    with (CACHE / "catch.lock").open("w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
 def catch(s: Session) -> tuple[str, str]:
     """Moves a background session to tmux with Remote Control. Returns its tmux session ("" if it
     didn't) and what to tell."""
+    with one_at_a_time():
+        # Someone else may have moved it while this waited.
+        fresh = next((x for x in sessions() or [] if x.where == "background" and x.ref == s.ref), None)
+        if not fresh or (s.pid and not fresh.pid) or fresh.busy:
+            return "", ""
+        return moved(fresh)
+
+
+def moved(s: Session) -> tuple[str, str]:
     saved, wrong = take_over(s)
     if not saved:
         return "", f"{s.name}: {wrong}"
@@ -502,7 +534,7 @@ def idle(found: list[Session]) -> list[Session]:
     return [s for s in waiting(found) if s.pid and not s.asking]
 
 
-def catch_all(found: list[Session]) -> str:
+def catch_all(found: list[Session], awake: bool = True) -> str:
     """Moves every background session that isn't in the middle of something. Returns what to tell."""
     todo, busy = waiting(found), sum(s.where == "background" and s.busy for s in found)
     results = [catch(s) for s in todo]
@@ -513,8 +545,8 @@ def catch_all(found: list[Session]) -> str:
     parts += [text for _, text in results if text]
     if not parts:
         return "No hay sesiones en segundo plano: escribe /bg en la que quieras dejar"
-    awake = stay_awake() if done or busy else ""
-    return " · ".join([*parts, awake] if awake else parts)
+    said = stay_awake() if awake and (done or busy) else ""
+    return " · ".join([*parts, said] if said else parts)
 
 
 def forget(sids: set[str]) -> None:
@@ -563,6 +595,10 @@ SENT_AWAY = re.compile(r"backgrounded · (\w[\w-]*)")
 RETURNING = Path.home() / ".cache" / "crc" / "returning"
 
 
+def background(ref: str) -> Session | None:
+    return next((x for x in sessions() or [] if x.where == "background" and x.ref == ref), None)
+
+
 def pane(cmd: list[str]) -> int:
     """What runs in a crc pane: Claude, and after /bg Claude again with the same conversation, in
     the same place, so the terminal never sees it go. /exit closes the pane."""
@@ -594,16 +630,34 @@ def come_back(ref: str, name: str) -> list[str]:
         spin = Spinner("Volviendo a la conversación…", 2).start()
         s = None
         for _ in range(20):
-            s = next((x for x in sessions() or [] if x.where == "background" and x.ref == ref and x.pid), None)
-            if s:
+            s = background(ref)
+            if s and s.pid:
                 break
             time.sleep(0.5)
-        if not s:
+        if not s or not s.pid:
             spin.finish(False, "No la encuentro en segundo plano: búscala con crc")
             time.sleep(4)
             return []
+        if s.busy or s.asking:
+            # Moving it now would cut what it's doing: it comes back here once it's done.
+            spin.finish(True, "Sigue trabajando en segundo plano")
+            print(f"\n  {dim('Vuelve aquí en cuanto acabe; ctrl-q para salir mientras tanto.')}\n")
+            spin = Spinner("Trabajando…").start()
+            while s and s.pid and (s.busy or s.asking):
+                time.sleep(2)
+                found = sessions()
+                # Claude not answering for a moment isn't the session going away.
+                if found is not None:
+                    s = next((x for x in found if x.where == "background" and x.ref == ref), None)
+            if not s or not s.pid:
+                spin.finish(False, "Ya no está en segundo plano: búscala con crc")
+                time.sleep(4)
+                return []
+            spin.finish(True, "Ha terminado")
+            spin = Spinner("Volviendo a la conversación…", 2).start()
         options = options_of(s.ref, saved_as(s.ref, s.sid))
-        saved, wrong = take_over(s)
+        with one_at_a_time():
+            saved, wrong = take_over(s)
         if not saved:
             spin.finish(False, f"{wrong[:1].upper()}{wrong[1:]}")
             time.sleep(4)
@@ -650,6 +704,84 @@ def enter(s: Session) -> tuple[bool, str]:
     return True, said
 
 
+# ── On its own: `crc watch` ──────────────────────────────────────────────────
+
+# The lid mode's state, kept by `mac` (tools/mac/mac.py).
+MAC_STATE = Path.home() / ".local" / "state" / "mac" / "awake"
+# Idle for this long, the Mac may sleep again: time to answer from the phone between two tasks.
+GRACE = 10 * 60
+
+
+def watch() -> int:
+    """Runs on every computer (systemd, launchd): picks up what's left with /bg once it isn't working,
+    and on the Mac keeps the lid mode on while any session works, and off again when they're done."""
+    tried: set[str] = set()
+    worked, renewed = time.time(), 0.0
+    while True:
+        found = sessions()
+        if found is not None:
+            for s in idle(found):
+                if s.ref in tried:
+                    continue
+                name, said = catch(s)
+                if not name and said:
+                    # Once each: if it can't, `r` is still there.
+                    tried.add(s.ref)
+                if name or said:
+                    print(said or f"{s.name}: pasada a tmux", flush=True)
+            if IS_MAC:
+                worked, renewed = mind_the_lid(found, worked, renewed)
+        time.sleep(15)
+
+
+def mind_the_lid(found: list[Session], worked: float, renewed: float) -> tuple[float, float]:
+    """Returns when a session last worked, and when the mode was last asked for."""
+    now = time.time()
+    if any(s.busy for s in found):
+        # The mode lasts 8 h: asked for again every half hour while there's work.
+        if now - renewed > 1800:
+            code, _, err = run(["mac", "crc", "on"], 30)
+            print("Mac despierto: hay sesiones trabajando" if code == 0 else f"mac crc on: {last_line(err)}", flush=True)
+            renewed = now
+        return now, renewed
+    try:
+        by = json.loads(MAC_STATE.read_text()).get("by")
+    except (OSError, ValueError, AttributeError):
+        by = None
+    # Only what crc turned on: what Miguel asks for by hand stays his.
+    if by == "crc" and now - worked > GRACE:
+        run(["mac", "crc", "off"], 30)
+        print("Mac en reposo normal: ninguna sesión trabaja", flush=True)
+        renewed = 0.0
+    return worked, renewed
+
+
+NAME = re.compile(r"[\w][\w .-]{0,59}")
+
+
+def rename(s: Session, name: str) -> str:
+    """Gives a session another name, the same one Claude and the app show. Returns what to tell."""
+    name = " ".join(name.split())
+    if not NAME.fullmatch(name):
+        return "Usa letras, números, espacios, puntos y guiones (hasta 60)"
+    if s.device != HERE:
+        device = next(d for d in OTHERS if d.key == s.device)
+        code, out, err = call(device, "rename", s.ref, *name.split(), timeout=30)
+        return clean(last_line(out) or last_line(err) or "no responde")
+    if s.where != "tmux" or not s.sid:
+        return f"{s.name}: ábrela con enter y renómbrala con /rename"
+    if s.busy:
+        return f"{s.name} está trabajando: renómbrala cuando acabe"
+    screen = [line for line in screen_of(s.ref).splitlines() if line.startswith("❯")]
+    if s.asking or not screen or screen[-1].strip() != "❯":
+        return f"{s.name} tiene algo a medias: renómbrala desde dentro con /rename"
+    tmux("send-keys", "-t", f"={s.ref}:", "-l", f"/rename {name}")
+    time.sleep(0.5)
+    tmux("send-keys", "-t", f"={s.ref}:", "Enter")
+    tmux("set-option", "-t", f"={s.ref}:", "@crc-title", name)
+    return f"Ahora se llama {name}"
+
+
 # ── Menu ────────────────────────────────────────────────────────────────────
 
 CLAUDE = "38;2;217;119;87"
@@ -667,6 +799,7 @@ class State:
         self.message = Message()
         self.wakeup = threading.Event()
         self.inside = False  # a session is open in this terminal
+        self.naming: str | None = None  # the new name being typed
         self.quitting = False
         self.tried: set[tuple[str, str]] = set()
         self.lock = threading.Lock()
@@ -810,8 +943,11 @@ def view(st: "State", cols: int) -> tuple[list[tuple[str, str]], list[Session], 
 
     if st.busy:
         lines.append("  " + paint("33", st.busy))
+    elif st.naming is not None:
+        typed = fit(st.naming, min(width(st.naming), w - 38))
+        lines.append(f"  {paint('1', 'Nombre:')} {typed}{paint('1;35', '▏')}   {paint('1;35', 'enter')} guardar   {paint('1;35', 'esc')} cancelar")
     else:
-        keys = [("↑↓", "elegir"), *([("enter", "abrir")] if can_open(chosen) else []), ("x", "cerrar")] if chosen else []
+        keys = [("↑↓", "elegir"), *([("enter", "abrir"), ("e", "renombrar")] if can_open(chosen) else []), ("x", "cerrar")] if chosen else []
         if pending:
             keys.append(("r", f"recoger {len(pending)}"))
         keys.append(("n", f"nueva en {os.path.basename(short(os.getcwd())) or '/'}"))
@@ -850,6 +986,21 @@ def menu(st: State) -> Session | None:
             if st.quitting and not st.busy:
                 return None
             term.draw(lines)
+            if st.naming is not None:
+                typed = term.read()
+                if typed is None:
+                    continue
+                if typed in ("\x1b", "\x03"):
+                    st.naming = None
+                elif typed in ("\r", "\n"):
+                    name, st.naming, chosen = st.naming, None, st.chosen
+                    if name.strip() and chosen:
+                        st.do("Renombrando…", lambda: rename(chosen, name))
+                elif typed in ("\x7f", "\x08"):
+                    st.naming = st.naming[:-1]
+                elif not typed.startswith("\x1b"):
+                    st.naming = (st.naming + "".join(c for c in typed if c.isprintable()))[:60]
+                continue
             key = term.key()
             if key is None:
                 continue
@@ -892,6 +1043,8 @@ def menu(st: State) -> Session | None:
                 st.do("Recogiendo…", lambda: catch_everywhere(found))
             elif key == "n":
                 st.do("Abriendo…", new_session)
+            elif key == "e" and chosen and can_open(chosen):
+                st.naming = chosen.name if chosen.name not in ("Sin nombre", "Esperando respuesta") else ""
             elif key == "c" and in_tmux:
                 if sure:
                     st.do("Cerrando…", close_all)
@@ -945,6 +1098,8 @@ def main(argv: list[str]) -> int:
         return 1 if found is None else 0
     if argv[:1] == ["remote"]:
         return remote(argv[1:])
+    if argv == ["watch"]:
+        return watch()
     if argv[:1] == ["pane"] and argv[1:]:
         return pane(argv[1:])
     if argv[:1] in (["-h"], ["--help"], ["help"]):

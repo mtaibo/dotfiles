@@ -142,9 +142,16 @@ class Terminal:
             sys.stdout.flush()
             self.drawn = (lines, size)
 
-    def key(self, timeout: float = 0.25) -> str | None:
-        """The key pressed, "q" for anything that means leaving, None if there was none."""
+    def read(self, timeout: float = 0.25) -> str | None:
+        """What was typed, as it came, None if nothing was."""
         if not select.select([self.fd], [], [], timeout)[0]:
             return None
-        key = os.read(self.fd, 32).decode(errors="ignore").lower()
+        return os.read(self.fd, 32).decode(errors="ignore")
+
+    def key(self, timeout: float = 0.25) -> str | None:
+        """The key pressed, "q" for anything that means leaving, None if there was none."""
+        key = self.read(timeout)
+        if key is None:
+            return None
+        key = key.lower()
         return "q" if key in ("", "\x1b", "\x03", "\x04") else key

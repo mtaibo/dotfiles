@@ -61,7 +61,11 @@ in {
       color15 = "#${p.base07}";
     };
 
-    keybindings = lib.mkIf isDarwin {
+    keybindings = {
+      # Claude Code takes Esc+Enter as a new line, also inside tmux, where kitty's
+      # own keyboard protocol doesn't get through.
+      "shift+enter" = "send_text all \\x1b\\r";
+    } // lib.optionalAttrs isDarwin {
       # Browser-style tab switching on macOS (Ctrl+Tab stays with Neovim).
       "cmd+1" = "goto_tab 1";
       "cmd+2" = "goto_tab 2";
