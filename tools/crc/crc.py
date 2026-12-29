@@ -734,14 +734,31 @@ def watch() -> int:
         time.sleep(15)
 
 
+def notify(title: str, text: str, sound: str = "") -> None:
+    """A macOS notification: the way to know, after /bg, that the lid can be closed."""
+    quote = lambda t: '"' + t.replace("\\", "\\\\").replace('"', '\\"') + '"'  # noqa: E731
+    script = f"display notification {quote(text)} with title {quote(title)}" + (f" sound name {quote(sound)}" if sound else "")
+    run(["osascript", "-e", script], 10)
+
+
 def mind_the_lid(found: list[Session], worked: float, renewed: float) -> tuple[float, float]:
-    """Returns when a session last worked, and when the mode was last asked for."""
+    """Returns when a session last worked, and when the mode was last asked for (0 while it's off)."""
     now = time.time()
-    if any(s.busy for s in found):
+    working = [s for s in found if s.busy]
+    if working:
         # The mode lasts 8 h: asked for again every half hour while there's work.
         if now - renewed > 1800:
             code, _, err = run(["mac", "crc", "on"], 30)
-            print("Mac despierto: hay sesiones trabajando" if code == 0 else f"mac crc on: {last_line(err)}", flush=True)
+            if code == 0:
+                print("Mac despierto: hay sesiones trabajando", flush=True)
+                if not renewed:
+                    count = f"{len(working)} sesiones trabajando" if len(working) > 1 else f"{working[0].name} está trabajando"
+                    notify("Ya puedes cerrar la tapa", f"{count}: el Mac sigue despierto hasta que acaben", "Glass")
+            else:
+                why = last_line(err) or "mac ha fallado"
+                print(f"mac crc on: {why}", flush=True)
+                if not renewed:
+                    notify("No cierres la tapa", why, "Basso")
             renewed = now
         return now, renewed
     try:
@@ -752,6 +769,8 @@ def mind_the_lid(found: list[Session], worked: float, renewed: float) -> tuple[f
     if by == "crc" and now - worked > GRACE:
         run(["mac", "crc", "off"], 30)
         print("Mac en reposo normal: ninguna sesión trabaja", flush=True)
+        notify("Las sesiones han terminado", "El Mac ya puede dormir")
+    if now - worked > GRACE:
         renewed = 0.0
     return worked, renewed
 
