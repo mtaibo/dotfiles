@@ -17,7 +17,9 @@ in {
     name = if isDarwin then "MacBook" else if onPi then "Raspberry" else "Desktop";
     user = "migueltaibo";
     rp_id = address;
-    origins = [ "https://${address}" "https://cloud.local" ];
+    # Only TPDot's own origin (TPCloud's names at port 8444, see TPCloud's `origin_port`): a page on
+    # TPCloud's origin could otherwise ask for the same passkey's signature in TPDot's place.
+    origins = map (name: "https://${name}:8444") [ address "cloud.local" "tpcloud.local" "tphome.taile81b99.ts.net" ];
     info = if isDarwin then [ "${bin}/mac" "info" ] else if onPi then [ ] else [ "/run/current-system/sw/bin/desktop-control" "info" ];
     sessions = [ "${bin}/crc-remote" "list" ];
     folders = [ "${bin}/crc-remote" "folders" ];
