@@ -18,7 +18,8 @@ in {
     # opacity and everything on top is see-through, so the toolbar and blank
     # tabs show the blurred desktop (websites don't, see
     # assets/firefox/glass-tabs.js). Hyprland needs an opacity rule for it (see
-    # modules/home/desktop/hyprland.nix).
+    # modules/home/desktop/hyprland.nix) and macOS a script that turns the blur
+    # on (assets/firefox/macos-blur.js).
     userChrome = lib.mkAfter ''
       :root, #main-window {
         appearance: none !important;

@@ -8,6 +8,12 @@ let
   theme = inputs.firefox-gnome-theme;
   stylixBase = import ../../common/stylix.nix pkgs;
 
+  # The glass follows kitty's: same blur radius and opacity.
+  kitty = config.programs.kitty.settings;
+  macosBlur = pkgs.replaceVars ../../../assets/firefox/macos-blur.js {
+    blurRadius = toString kitty.background_blur;
+  };
+
   userContent = pkgs.writeText "userContent.css" (builtins.replaceStrings
     [ "${theme}/" ] [ "firefox-gnome-theme/" ]
     config.programs.firefox.profiles.default.userContent);
@@ -29,7 +35,8 @@ let
     EOF
     {
       echo "// First line must be a comment"
-      cat ${../../../assets/firefox/favorites-button.js} ${../../../assets/firefox/glass-tabs.js}
+      cat ${../../../assets/firefox/favorites-button.js} ${../../../assets/firefox/glass-tabs.js} \
+        ${macosBlur}
     } > $app/Contents/Resources/mozilla.cfg
   '';
 in {
@@ -76,6 +83,7 @@ in {
   stylix = stylixBase // {
     enable = true;
     autoEnable = false;
+    opacity = stylixBase.opacity // { terminal = builtins.fromJSON kitty.background_opacity; };
   };
 
   home.activation.indexFirefox = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
