@@ -11,6 +11,7 @@ in {
       extraPrefsFiles = map (f: pkgs.writeText (baseNameOf f) (builtins.readFile f)) [
         ../../../assets/firefox/favorites-button.js
         ../../../assets/firefox/glass-tabs.js
+        ../../../assets/firefox/extension-popups.js
       ];
       extraAutoConfig = ''pref("general.config.sandbox_enabled", false);'';
     });

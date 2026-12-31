@@ -171,6 +171,13 @@ in {
         in
         [
         "opacity 0.99 override, class:^(firefox)$"
+        # The password managers' passkey prompts: a panel under the extensions'
+        # icons (assets/firefox/extension-popups.js gives them this title).
+        # Firefox asks to maximize them once they load.
+        "float, class:^(firefox)$, initialTitle:^Extension popup$"
+        "size 400 640, class:^(firefox)$, initialTitle:^Extension popup$"
+        "move 100%-424 136, class:^(firefox)$, initialTitle:^Extension popup$"
+        "suppressevent maximize, class:^(firefox)$, initialTitle:^Extension popup$"
         "workspace special:wine-tray silent, class:${trayApps}, initialTitle:^$, floating:1"
         "nofocus, class:${trayApps}, initialTitle:^$, floating:1"
         "workspace special:wine-tray silent, class:^(steam_app_[0-9]+|upc\\.exe)$, title:^(Ubisoft Connect.*)$"
