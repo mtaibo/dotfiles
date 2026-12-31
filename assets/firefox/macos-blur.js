@@ -41,12 +41,13 @@
   };
 
   // Both apps announce their main windows like this, but not the one
-  // Thunderbird writes messages in.
+  // Thunderbird writes messages in. That one isn't on screen yet when it loads,
+  // and until its first frame macOS has no window to blur.
   Services.obs.addObserver(blur, "browser-delayed-startup-finished");
   Services.obs.addObserver(win => {
     win.addEventListener("load", () => {
       if (win.document.documentElement.id === "msgcomposeWindow") {
-        blur(win);
+        win.requestAnimationFrame(() => blur(win));
       }
     }, { once: true });
   }, "chrome-document-global-created");

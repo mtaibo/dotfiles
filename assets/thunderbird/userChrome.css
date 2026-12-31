@@ -416,24 +416,69 @@ menupopup, panel {
 }
 /* The menu bar shows up with Alt. */
 #compose-toolbar-menubar2:not(:has([_moz-menuactive], [open])) { block-size: 0 !important; min-block-size: 0 !important; overflow: hidden !important; padding: 0 !important; }
-#msgcomposeWindow { --column: max(16px, (100vw - 780px) / 2); }
-#composeToolbar2 { padding: 8px calc(var(--column) - 4px) !important; }
+/* Everything lines up with the text of the message (userContent.css). */
+#msgcomposeWindow { --column: max(20px, (100vw - 780px) / 2); }
+/* macOS writes the window's title in here, on top of the buttons. */
+#compose-toolbox > #titlebar { display: none !important; }
+#compose-toolbox { -moz-window-dragging: drag; }
+#compose-toolbox toolbarbutton { -moz-window-dragging: no-drag; }
+#composeToolbar2 { margin: 0 !important; padding: 10px calc(var(--column) - 8px) 6px !important; }
+#composeToolbar2 toolbarseparator { display: none !important; }
 #composeToolbar2 toolbarbutton { border-radius: 8px !important; }
 #composeToolbar2 .toolbarbutton-menubutton-dropmarker { border: 0 !important; opacity: 0.5; }
 #composeToolbar2 toolbarbutton:not(#button-send) { color: var(--p-04) !important; }
 /* What sends is the one thing in colour. */
 #button-send:not([disabled]) { color: var(--p-0D) !important; }
-#MsgHeadersToolbar { padding: 4px var(--column) 8px !important; }
+
+/* From, To, Subject: rows of the same height, their names on the left. */
+#composeContentBox { margin-inline: 0 !important; padding-inline: 0 !important; }
+#MsgHeadersToolbar {
+  grid-template-columns: fit-content(11.5rem) minmax(0, 1fr) !important;
+  padding: 4px var(--column) 8px !important;
+}
+#recipientsContainer { padding: 0 !important; row-gap: 0 !important; }
+#top-gradient-box, .address-row, #subject-box {
+  position: relative !important;
+  align-items: center !important;
+  min-block-size: 42px !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border-block-end: 1px solid var(--line) !important;
+}
+#identityLabel-box, .address-label-container, #subjectLabel-box {
+  justify-self: start !important;
+  align-self: center !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  & > label { margin: 0 12px 0 0 !important; color: var(--p-03) !important; }
+}
+/* The cross that takes a row away, at its end instead of before its name. */
+.aw-firstColBox { display: none !important; }
+.address-row > .aw-firstColBox:has(> button:not([hidden])) {
+  display: flex !important;
+  position: absolute !important;
+  inset: 0 0 0 auto !important;
+  align-items: center !important;
+  z-index: 1;
+}
+.address-row:has(> .aw-firstColBox > button:not([hidden])) > .address-container { padding-inline-end: 28px !important; }
 #MsgHeadersToolbar :is(.address-container, #msgSubject, #msgIdentity) {
+  margin: 0 !important;
   background: transparent !important;
   border: 0 !important;
   border-radius: 0 !important;
   outline: none !important;
   box-shadow: none !important;
 }
-#top-gradient-box, .address-row, #subject-box { border-block-end: 1px solid var(--line) !important; padding-block: 3px !important; }
+#msgIdentity, #msgIdentity::part(label-box), #msgIdentity::part(text-input) { margin-inline-start: 0 !important; padding-inline-start: 0 !important; }
+#msgSubject, .address-container > .address-input:first-child { padding-inline-start: 0 !important; }
+.address-pill:first-child { margin-inline-start: 0 !important; }
+#identity-container { align-items: center !important; margin-inline-start: -4px !important; }
+#extraAddressRowsArea { margin-inline: auto 0 !important; color: var(--p-04); }
 #msgSubject { font-weight: 600 !important; }
 .address-pill { background: var(--fill-strong) !important; border: 0 !important; border-radius: 8px !important; }
-#FormatToolbar { padding: 4px var(--column) !important; opacity: 0.6; }
+/* In narrow windows it is cut short instead of pushing everything out. */
+#FormatToolbox { min-inline-size: 0 !important; overflow: clip !important; }
+#FormatToolbar { margin: 0 !important; padding: 4px calc(var(--column) - 12px) !important; opacity: 0.6; }
 #FormatToolbar:hover, #FormatToolbar:focus-within { opacity: 1; }
 #msgcomposeWindow #headersSplitter { border-color: transparent !important; }

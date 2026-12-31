@@ -64,6 +64,18 @@
     }, 50);
   };
 
+  // The window to write in opens smaller than Thunderbird makes it, until it is
+  // resized by hand: from then on it remembers its size.
+  const COMPOSE_SIZE = { width: 720, height: 560 };
+  const sizeCompose = win => {
+    const root = win.document.documentElement;
+    for (const [side, value] of Object.entries(COMPOSE_SIZE)) {
+      if (!Services.xulStore.hasValue(win.location.href, root.id, side)) {
+        root.setAttribute(side, value);
+      }
+    }
+  };
+
   Services.obs.addObserver(win => {
     win.addEventListener("DOMContentLoaded", () => {
       try {
@@ -76,6 +88,7 @@
         }
         if (editor) {
           showGlass(editor);
+          sizeCompose(win);
         }
         if (doc.getElementById("messengerBody")) {
           win.addEventListener("load", () => followSidebar(win), { once: true });
