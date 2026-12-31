@@ -2,6 +2,8 @@
 // prompts) before they show. They start as "Mozilla Firefox", like any other,
 // and Hyprland decides where a window goes from its first title: with this one
 // it opens them as a small panel (modules/home/desktop/hyprland.nix).
+// It has to be on DOMContentLoaded: "browser-window-before-show" comes with
+// the load event, and the window is sometimes on screen by then.
 (() => {
   const firstURL = arg => {
     if (arg instanceof Ci.nsIArray) {
@@ -11,12 +13,18 @@
   };
 
   Services.obs.addObserver(win => {
-    try {
-      if (!win.toolbar.visible && firstURL(win.arguments?.[0]).startsWith("moz-extension://")) {
-        win.document.title = "Extension popup";
+    win.addEventListener("DOMContentLoaded", () => {
+      try {
+        if (
+          win.location.href === "chrome://browser/content/browser.xhtml" &&
+          !win.toolbar.visible &&
+          firstURL(win.arguments?.[0]).startsWith("moz-extension://")
+        ) {
+          win.document.title = "Extension popup";
+        }
+      } catch (e) {
+        Cu.reportError(e);
       }
-    } catch (e) {
-      Cu.reportError(e);
-    }
-  }, "browser-window-before-show");
+    }, { once: true });
+  }, "domwindowopened");
 })();
