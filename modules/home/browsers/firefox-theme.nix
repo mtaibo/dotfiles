@@ -4,9 +4,9 @@
 let
   c = config.lib.stylix.colors;
   glass = "rgba(${c.base00-rgb-r}, ${c.base00-rgb-g}, ${c.base00-rgb-b}, ${toString config.stylix.opacity.terminal})";
-  # The palette for Bitwarden's popup, each colour also as the "r g b" it uses.
+  # The palette for Bitwarden's popup and its menu in websites, each colour also as the "r g b" it uses.
   bitwarden = ''
-    @-moz-document regexp("moz-extension://[^/]+/popup/index\\.html.*") {
+    @-moz-document regexp("moz-extension://[^/]+/(popup/index|overlay/menu-(list|button))\\.html.*") {
       :root {
     ${lib.concatMapStrings (n: let b = "base0${n}"; in
       "    --p-0${n}: #${c.${b}}; --t-0${n}: ${c."${b}-rgb-r"} ${c."${b}-rgb-g"} ${c."${b}-rgb-b"};\n"
