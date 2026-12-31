@@ -4,6 +4,8 @@
   @media (prefers-color-scheme: dark) {
     html { background: transparent !important; color: var(--p-05) !important; }
     :link { color: var(--p-0D); }
+    /* Buttons often lose their colour to dark mode: an outline keeps them buttons. */
+    a[style*="border-radius"] { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.25) !important; }
   }
   /* Dark mode off for one message: paper. */
   @media (prefers-color-scheme: light) {
@@ -12,11 +14,28 @@
   /* Images shrink to their place in the message, not to the window: that left
      them narrower than the text around them. */
   img[shrinktofit] { max-inline-size: 100% !important; }
-  body:has(> .moz-text-plain, > .moz-text-flowed) { margin: 16px 20px !important; line-height: 1.5 !important; }
+  /* A column in the middle, like the header's (userChrome.css). Wider messages
+     grow past it; in narrow windows designed ones keep their own margins. */
+  body:not(:has(table)) {
+    box-sizing: border-box !important;
+    max-inline-size: 820px !important;
+    margin: 16px auto !important;
+    padding-inline: 20px !important;
+    line-height: 1.5;
+  }
+  @media (width > 780px) {
+    body:has(table) {
+      box-sizing: border-box !important;
+      min-inline-size: min-content !important;
+      max-inline-size: 780px !important;
+      margin-inline: auto !important;
+    }
+    body > table { margin-inline: auto !important; }
+  }
 }
 
 /* The message being written. */
 @-moz-document url("about:blank?compose") {
   html, body { background: transparent !important; color: var(--p-05) !important; }
-  body { margin: 12px 20px !important; }
+  body { margin: 12px max(20px, (100vw - 780px) / 2) !important; }
 }

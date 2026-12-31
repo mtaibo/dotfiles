@@ -179,6 +179,9 @@ in {
         "float, class:^(firefox)$, initialTitle:^Extension popup$"
         "size 400 640, class:^(firefox)$, initialTitle:^Extension popup$"
         "move 100%-424 136, class:^(firefox)$, initialTitle:^Extension popup$"
+        # Thunderbird's questions (passwords, warnings) aren't marked as dialogs.
+        "float, class:^(thunderbird)$, title:^(Authentication Required|Enter your password|Mail Server Password|Alert|Confirm).*$"
+        "center, class:^(thunderbird)$, title:^(Authentication Required|Enter your password|Mail Server Password|Alert|Confirm).*$"
         "workspace special:wine-tray silent, class:${trayApps}, initialTitle:^$, floating:1"
         "nofocus, class:${trayApps}, initialTitle:^$, floating:1"
         "workspace special:wine-tray silent, class:^(steam_app_[0-9]+|upc\\.exe)$, title:^(Ubisoft Connect.*)$"

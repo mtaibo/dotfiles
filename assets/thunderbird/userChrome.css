@@ -345,7 +345,10 @@ hr[is="pane-splitter"] { border-color: var(--line) !important; }
 
 /* ---- Message ---- */
 
-#messageHeader { padding: 6px 20px 14px !important; border-block-end: 1px solid var(--line) !important; }
+/* On wide windows the header, its buttons and the message (userContent.css)
+   share a column in the middle, instead of running to the edges. */
+#messagepanebox { --column: max(20px, (100vw - 780px) / 2); }
+#messageHeader { padding: 6px var(--column) 14px !important; border-block-end: 1px solid var(--line) !important; }
 /* Actions as icons; their names are in the tooltip. */
 .message-header-view-button {
   border: 0 !important;
@@ -363,8 +366,8 @@ hr[is="pane-splitter"] { border-color: var(--line) !important; }
 #otherActionsButton .toolbarbutton-menu-dropmarker { display: none !important; }
 /* The way back to a message's own colours, only when the header is pointed at. */
 #messageHeader:not(:hover, :focus-within) #darkReaderToggle { opacity: 0 !important; }
-/* No "add to contacts" next to every address (it is in the address's menu). */
-#messageHeader .recipient-address-book-button:not(.in-address-book) { display: none !important; }
+/* No contacts button next to every address (it is in the address's menu). */
+#messageHeader .recipient-address-book-button { display: none !important; }
 #expandedsubjectBox { font-size: 1.35rem !important; font-weight: 700 !important; }
 .message-header-label { color: var(--p-03) !important; opacity: 1 !important; }
 .message-header-datetime { color: var(--p-03) !important; font-size: 0.9rem !important; }
@@ -381,9 +384,10 @@ hr[is="pane-splitter"] { border-color: var(--line) !important; }
   --secondary-button-color: var(--p-05) !important;
   border-radius: 10px !important;
   overflow: hidden !important;
-  margin: 10px 16px 0 !important;
+  margin: 10px calc(var(--column) - 4px) 0 !important;
 }
 #attachmentView, #attachmentBar { background: transparent !important; border-color: var(--line) !important; }
+#attachmentBar, #attachmentList { padding-inline: calc(var(--column) - 8px) !important; }
 
 /* ---- Menus ---- */
 
@@ -411,13 +415,14 @@ menupopup, panel {
 }
 /* The menu bar shows up with Alt. */
 #compose-toolbar-menubar2:not(:has([_moz-menuactive], [open])) { block-size: 0 !important; min-block-size: 0 !important; overflow: hidden !important; padding: 0 !important; }
-#composeToolbar2 { padding: 8px 12px !important; }
+#msgcomposeWindow { --column: max(16px, (100vw - 780px) / 2); }
+#composeToolbar2 { padding: 8px calc(var(--column) - 4px) !important; }
 #composeToolbar2 toolbarbutton { border-radius: 8px !important; }
 #composeToolbar2 .toolbarbutton-menubutton-dropmarker { border: 0 !important; opacity: 0.5; }
 #composeToolbar2 toolbarbutton:not(#button-send) { color: var(--p-04) !important; }
 /* What sends is the one thing in colour. */
 #button-send:not([disabled]) { color: var(--p-0D) !important; }
-#MsgHeadersToolbar { padding: 4px 16px 8px !important; }
+#MsgHeadersToolbar { padding: 4px var(--column) 8px !important; }
 #MsgHeadersToolbar :is(.address-container, #msgSubject, #msgIdentity) {
   background: transparent !important;
   border: 0 !important;
@@ -428,6 +433,6 @@ menupopup, panel {
 #top-gradient-box, .address-row, #subject-box { border-block-end: 1px solid var(--line) !important; padding-block: 3px !important; }
 #msgSubject { font-weight: 600 !important; }
 .address-pill { background: var(--fill-strong) !important; border: 0 !important; border-radius: 8px !important; }
-#FormatToolbar { padding: 4px 16px !important; opacity: 0.6; }
+#FormatToolbar { padding: 4px var(--column) !important; opacity: 0.6; }
 #FormatToolbar:hover, #FormatToolbar:focus-within { opacity: 1; }
 #msgcomposeWindow #headersSplitter { border-color: transparent !important; }
