@@ -16,7 +16,7 @@ in {
   programs.firefox.profiles.default = {
     # Glass like kitty: the window itself is the terminal's background at its
     # opacity and everything on top is see-through, so the toolbar and blank
-    # tabs show the blurred desktop (websites don't, see
+    # tabs show the blurred desktop (websites don't, except Telegram, see
     # assets/firefox/glass-tabs.js). Hyprland needs an opacity rule for it (see
     # modules/home/desktop/hyprland.nix) and macOS a script that turns the blur
     # on (assets/firefox/macos-blur.js).
@@ -81,6 +81,18 @@ in {
       /* The new tab page still draws its customise (pencil) button: hide all of it. */
       @-moz-document url("about:newtab"), url("about:home") {
         body > * { display: none !important; }
+      }
+      /* Telegram on the glass: no wallpaper (the first thing in #Main; its class
+         names change with every release) and a lighter chat list. Bubbles,
+         header and menus keep their own surface so text stays readable. */
+      @-moz-document url-prefix("https://web.telegram.org/a/") {
+        html, body { background: transparent !important; }
+        /* Hidden, not removed: Telegram still measures it to draw on it. */
+        #Main > div:first-child:has(> div[aria-hidden="true"]:last-child) { visibility: hidden !important; }
+        /* Narrower than this the list slides over the chat and has to cover it. */
+        @media (width >= 926px) {
+          #LeftColumn { --left-column-glass-tint: 25% !important; }
+        }
       }
     '';
   };
