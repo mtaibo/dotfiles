@@ -93,10 +93,13 @@ in {
         -moz-context-properties: fill, fill-opacity;
         fill: currentColor;
       }
-      /* Bitwarden as one more icon of the set: a key, faded while it's locked. */
+      /* Bitwarden as one more icon of the set: a key, faded while it's locked and
+         in the accent, with no number over it, when it has something for the site. */
       #_446900e4-71c2-419f-a6a7-df9c091e268b_-browser-action .unified-extensions-item-action-button {
         list-style-image: var(--gnome-icon-key-symbolic) !important;
         &[style*="_locked"], &[style*="_gray"] { opacity: 0.45 !important; }
+        & .toolbarbutton-badge { display: none !important; }
+        &[badge]:not([badge=""]) .toolbarbutton-icon { fill: #${c.base0D} !important; color: #${c.base0D} !important; }
       }
       /* The main menu, down to what has no button or shortcut at hand. */
       #appMenu-fxa-status2, #appMenu-fxa-sign-in-promo, #appMenu-fxa-separator,

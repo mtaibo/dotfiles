@@ -68,6 +68,29 @@
   }
   bit-avatar { --avatar-bg: var(--p-02) !important; --avatar-bg-hover: var(--p-02) !important; }
 
+  /* Bitwarden's newer layout, switched on from its server: a bar with the logo
+     and the buttons, and the title in another below. Both in one row, and the
+     logo only where there is no title. */
+  popup-header header:has([data-testid="app-bar"]) {
+    display: flex !important;
+    align-items: center !important;
+    min-block-size: 36px !important;
+    & > [data-testid] { background: transparent !important; border: 0 !important; padding: 0 !important; min-block-size: 0 !important; }
+    & > [data-testid="title-bar"] { flex: 1 !important; min-inline-size: 0 !important; grid-template-rows: 1fr !important; }
+    & > [data-testid="app-bar"] { order: 1; color: var(--p-05) !important; }
+    &:not(:has([data-state="suppressed"])) bit-svg { display: none !important; }
+    & > [data-testid="app-bar"]:has(~ [data-state="suppressed"]) { flex: 1 !important; }
+  }
+
+  /* ---- Passkeys: a small window with little to say ---- */
+  app-fido2 {
+    & bit-section, & bit-section > section { margin-block-end: 0 !important; }
+    & bit-section > section { font-size: 13px !important; color: var(--p-04) !important; }
+    & bit-section > section > app-fido2-cipher-row:first-of-type { display: block; margin-block-start: 8px; }
+    & div:has(> popup-page) { padding-block: 0 !important; }
+    & app-fido2-use-browser-link button[type="button"]:not([role]) { opacity: 0.6; & span, & i { font-size: 13px !important; } &:hover { opacity: 1; } }
+  }
+
   /* ---- Search and filters ---- */
   bit-search form {
     background: var(--fill) !important;
