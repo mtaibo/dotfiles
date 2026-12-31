@@ -2,6 +2,7 @@
 # Xcode's swiftc (keeping a stable path between unrelated rebuilds so macOS
 # preserves Accessibility permissions) and run as launchd user agents:
 # - NoiseToggle: F5 toggles AirPods Noise Cancellation / Transparency.
+# - MiddleClick: a three-finger tap in Firefox is a middle click (closes tabs).
 # - ScreenOff:   ⌃⌥⌘B blacks out the screen and blocks input until Touch ID.
 { config, lib, ... }:
 let
@@ -10,6 +11,11 @@ let
       name = "NoiseToggle";
       agent = "noise-toggle";
       src = ../../../assets/macos/noise-toggle/main.swift;
+    }
+    {
+      name = "MiddleClick";
+      agent = "middle-click";
+      src = ../../../assets/macos/middle-click/main.swift;
     }
     {
       name = "ScreenOff";

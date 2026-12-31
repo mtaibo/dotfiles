@@ -9,7 +9,6 @@ in {
     # firefox-darwin.nix; Linux overrides pkgsUnstable.firefox with autoconfig.
     package = mkIf isLinux (pkgsUnstable.firefox.override {
       extraPrefsFiles = map (f: pkgs.writeText (baseNameOf f) (builtins.readFile f)) [
-        ../../../assets/firefox/favorites-button.js
         ../../../assets/firefox/glass-tabs.js
         ../../../assets/firefox/extension-popups.js
       ];
@@ -59,14 +58,15 @@ in {
         "extensions.pocket.enabled" = false;
         # The Mac keeps its native Retina scale.
         "layout.css.devPixelsPerPx" = mkIf isLinux "1.2";
-        # Identical toolbar across Linux and Mac: home first, Safari-style
-        # favourites star right after the address bar (favorites-button.js).
+        # Identical toolbar across Linux and Mac, with the address bar centred
+        # between three buttons on each side.
         "browser.uiCustomization.state" = builtins.toJSON {
           placements = {
             nav-bar = [
-              "home-button" "back-button" "forward-button" "stop-reload-button"
-              "urlbar-container" "favorites-button"
-              "downloads-button" "unified-extensions-button"
+              "home-button" "back-button" "forward-button"
+              "urlbar-container" "stop-reload-button"
+              "downloads-button" "_446900e4-71c2-419f-a6a7-df9c091e268b_-browser-action"
+              "unified-extensions-button"
             ];
             TabsToolbar = [ "tabbrowser-tabs" "new-tab-button" "alltabs-button" ];
             PersonalToolbar = [ "personal-bookmarks" ];
@@ -84,7 +84,8 @@ in {
         "browser.translations.automaticallyPopup" = false;
         "identity.fxaccounts.enabled" = true;
         "gnomeTheme.hideSingleTab" = true;
-        "gnomeTheme.hideUnifiedExtensions" = true;
+        # The extensions (uBlock) open from the main menu instead of a button.
+        "extensions.unifiedExtensions.button.always_visible" = false;
         "browser.tabs.allow_transparent_browser" = true;
         "browser.newtabpage.enabled" = false;
         "browser.newtabpage.activity-stream.showSearch" = false;
@@ -92,18 +93,6 @@ in {
         "browser.newtabpage.activity-stream.feeds.snippets" = false;
         "browser.newtabpage.activity-stream.feeds.section.topstories" = false;
         "browser.newtabpage.activity-stream.feeds.section.highlights" = false;
-      };
-
-      # Bookmarks are intentionally managed declaratively from the dotfiles.
-      bookmarks = {
-        force = true;
-        settings = [
-          {
-            name = "Bookmarks Toolbar";
-            toolbar = true;
-            bookmarks = [ ];
-          }
-        ];
       };
     };
   };

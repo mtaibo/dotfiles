@@ -57,11 +57,11 @@ in {
         background: var(--gnome-menu-background) !important;
         padding: 6px 8px !important;
       }
-      /* The favourites star: outlined, filled while the bar is shown. */
-      #favorites-button { list-style-image: var(--gnome-icon-non-starred-symbolic) !important; }
-      :root:has(#PersonalToolbar:not([collapsed="true"])) #favorites-button {
-        list-style-image: var(--gnome-icon-starred-symbolic) !important;
-      }
+      /* No star to save the page either: bookmarks live in the main menu. */
+      #star-button-box { display: none !important; }
+      /* On wide windows the address bar and its buttons stay together in the
+         middle; up to 1100px (two windows side by side) they fill the width. */
+      #navigator-toolbox #nav-bar { padding-inline: max(6px, (100vw - 1100px) / 2) !important; }
       /* The favourites bar like Safari's: on the glass, centred. */
       #PersonalToolbar { background: transparent !important; padding-block: 2px 6px !important; }
       #PlacesToolbarItems { justify-content: center !important; }
@@ -70,9 +70,52 @@ in {
       #personal-toolbar-empty { display: none !important; }
       /* No minimise/maximise/close buttons: Hyprland tiles windows, and kitty hides them on the Mac too.
          display, not visibility: a collapsed box still counts 16px when Firefox
-         checks whether the toolbar fits, so home and the favourites star would
+         checks whether the toolbar fits, so some of its buttons would
          sit in the overflow menu for good. */
-      .titlebar-buttonbox-container { display: none !important; }
+      #navigator-toolbox :is(#nav-bar, #TabsToolbar, #toolbar-menubar) .titlebar-buttonbox-container { display: none !important; }
+      /* Tabs close with a middle click (three-finger tap on the Mac, see
+         assets/macos/middle-click), so no cross on them. */
+      #navigator-toolbox #tabbrowser-tabs .tab-close-button { display: none !important; }
+      #navigator-toolbox #tabbrowser-tabs[orient="horizontal"] :is(.tab-icon-stack, .tab-label-container) { margin-inline: 0 !important; }
+      #navigator-toolbox #tabbrowser-tabs[orient="horizontal"] .tab-icon-stack:not([pinned]) { margin-inline-end: 6px !important; }
+      /* Blank tabs get the globe of sites without an icon, not Firefox's logo. */
+      .tab-icon-image[src="chrome://branding/content/icon32.png"] {
+        content: url("chrome://global/skin/icons/defaultFavicon.svg") !important;
+        -moz-context-properties: fill, fill-opacity;
+        fill: currentColor;
+      }
+      /* Bitwarden as one more icon of the set: a key, faded while it's locked. */
+      #_446900e4-71c2-419f-a6a7-df9c091e268b_-browser-action .unified-extensions-item-action-button {
+        list-style-image: var(--gnome-icon-key-symbolic) !important;
+        &[style*="_locked"], &[style*="_gray"] { opacity: 0.45 !important; }
+      }
+      /* The main menu, down to what has no button or shortcut at hand. */
+      #appMenu-fxa-status2, #appMenu-fxa-sign-in-promo, #appMenu-fxa-separator,
+      #appMenu-create-profile-button, #appMenu-profiles-button, #appMenu-menu-message,
+      #appMenu-new-tab-button2, #appMenu-new-window-button2, #appMenu-new-ai-window-button,
+      #appMenu-new-classic-window-button, #appMenu-tab-groups-button, #appMenu-chats-history-button,
+      #appMenu-passwords-button, #appMenu-extensions-themes-button, #appMenu-save-file-button2, #appMenu-more-button2,
+      #appMenu-help-button2, #appMenu-referrals-separator, #appMenu-referrals-button,
+      #appMenu-quit-button2, #appMenu-mainView toolbarseparator:has(+ #appMenu-quit-button2) {
+        display: none !important;
+      }
+      #appMenu-mainView > .panel-subview-body > toolbarbutton.subviewbutton > .toolbarbutton-icon {
+        display: flex !important;
+        width: 16px !important;
+        height: 16px !important;
+        margin-inline-end: 12px !important;
+        -moz-context-properties: fill, fill-opacity;
+        fill: currentColor;
+      }
+      #appMenu-new-private-window-button2 { list-style-image: var(--gnome-icon-eye-not-looking-symbolic) !important; }
+      #appMenu-history-button { list-style-image: var(--gnome-icon-preferences-system-time-symbolic) !important; }
+      #appMenu-bookmarks-button { list-style-image: var(--gnome-icon-non-starred-symbolic) !important; }
+      #appMenu-downloads-button { list-style-image: var(--gnome-icon-folder-download-symbolic) !important; }
+      #appMenu-unified-extensions-button { list-style-image: var(--gnome-icon-application-x-addon-symbolic) !important; }
+      #appMenu-print-button2 { list-style-image: var(--gnome-icon-printer-symbolic) !important; }
+      #appMenu-translate-button { list-style-image: var(--gnome-icon-preferences-desktop-locale-symbolic) !important; }
+      #appMenu-find-button2 { list-style-image: var(--gnome-icon-edit-find-symbolic) !important; }
+      #appMenu-settings-button { list-style-image: var(--gnome-icon-settings-symbolic) !important; }
     '';
     userContent = lib.mkAfter ''
       @-moz-document url("about:blank"), url("about:newtab"), url("about:home") {

@@ -35,8 +35,7 @@ let
     EOF
     {
       echo "// First line must be a comment"
-      cat ${../../../assets/firefox/favorites-button.js} ${../../../assets/firefox/glass-tabs.js} \
-        ${macosBlur}
+      cat ${../../../assets/firefox/glass-tabs.js} ${macosBlur}
     } > $app/Contents/Resources/mozilla.cfg
   '';
 in {
