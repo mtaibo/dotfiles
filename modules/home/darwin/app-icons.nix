@@ -1,8 +1,9 @@
-# kitty's and Thunderbird's icons, in the layered format macOS needs to turn them into
-# glass like the rest of the Dock. AppIcon.icon opens in Icon Composer; after changing
-# it, compile it again from its folder in assets/macos/icons:
-#   xcrun actool AppIcon.icon --compile . --app-icon AppIcon --platform macosx \
-#     --minimum-deployment-target 26.0 --output-partial-info-plist /dev/null && rm AppIcon.icns
+# kitty's name with a capital, and the icons of kitty, Thunderbird and Firefox (copied in
+# firefox-darwin.nix) in the layered format macOS needs to turn them into glass like the
+# rest of the Dock. AppIcon.icon opens in Icon Composer; after changing it, compile a copy
+# in a new folder (actool reuses old results by path) and bring back only Assets.car:
+#   xcrun actool AppIcon.icon --compile out --app-icon AppIcon --platform macosx \
+#     --minimum-deployment-target 26.0 --output-partial-info-plist /dev/null
 { config, lib, pkgs, ... }:
 let
   icons = ../../../assets/macos/icons;
@@ -21,6 +22,9 @@ let
     rm "$contents/Info.plist"
     cp Info.plist "$contents/Info.plist"
   '';
+
+  # Every app with an icon from here, Firefox included.
+  allIcons = apps // { Firefox = "firefox"; };
 
   dir = "$HOME/${config.targets.darwin.copyApps.directory}";
 in {
@@ -42,19 +46,25 @@ in {
       cp -R ${pkgs.kitty} $out
       chmod -R u+w $out
       ${setIcon "kitty"}
+      sed -i -E '/<key>CFBundle(Display)?Name<\/key>/{n;s/kitty/Kitty/}' \
+        "$out/Applications/kitty.app/Contents/Info.plist"
+      [ "$(grep -c '<string>Kitty</string>' "$out/Applications/kitty.app/Contents/Info.plist")" = 2 ]
     '';
 
-    # The Dock keeps the old icon until the app looks modified and it starts again.
+    # The Dock keeps the old icon and name until the app looks modified and it starts again.
     home.activation.findChangedIcons = lib.hm.dag.entryBetween [ "copyApps" ] [ "writeBoundary" ] ''
       changedIcons=()
       ${lib.concatMapStrings (app: ''
-        cmp -s ${icons}/${apps.${app}}/Assets.car "${dir}/${app}.app/Contents/Resources/Assets.car" \
+        cmp -s ${icons}/${allIcons.${app}}/Assets.car "${dir}/${app}.app/Contents/Resources/Assets.car" \
           || changedIcons+=("${dir}/${app}.app")
-      '') (lib.attrNames apps)}
+      '') (lib.attrNames allIcons)}
+      cmp -s ${config.programs.kitty.package}/Applications/kitty.app/Contents/Info.plist "${dir}/kitty.app/Contents/Info.plist" \
+        || changedIcons+=("${dir}/kitty.app")
     '';
     home.activation.refreshChangedIcons = lib.hm.dag.entryAfter [ "copyApps" ] ''
+      # Every copy sets the date back to 1970, the one the old icons were cached with.
+      run touch ${lib.concatMapStringsSep " " (app: ''"${dir}/${app}.app"'') (lib.attrNames allIcons)}
       if [ "''${#changedIcons[@]}" -gt 0 ]; then
-        run touch "''${changedIcons[@]}"
         run /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "''${changedIcons[@]}"
         run /usr/bin/killall Dock || true
       fi

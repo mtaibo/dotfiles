@@ -37,6 +37,8 @@ let
       echo "// First line must be a comment"
       cat ${../../../assets/firefox/glass-tabs.js} ${macosBlur}
     } > $app/Contents/Resources/mozilla.cfg
+    # Its Info.plist already asks for AppIcon, so the icon changes without touching it.
+    cp ${../../../assets/macos/icons/firefox/Assets.car} $app/Contents/Resources/Assets.car
   '';
 in {
   imports = [
