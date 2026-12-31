@@ -1,0 +1,433 @@
+/* Thunderbird's look. Loaded into every one of its documents (the window,
+   about:3pane, about:message, compose, settings…), so each rule names an id of
+   the one it is for. The palette (--p-*) comes from modules/home/thunderbird.nix. */
+
+/* ---- Colours: Thunderbird's own scale, moved to the palette ---- */
+
+:root {
+  color-scheme: dark !important;
+  --line: rgba(255, 255, 255, 0.07);
+  --hover: rgba(255, 255, 255, 0.05);
+  --fill: rgba(255, 255, 255, 0.08);
+  --fill-strong: rgba(255, 255, 255, 0.12);
+
+  --color-gray-05: var(--p-06) !important;
+  --color-gray-10: var(--p-06) !important;
+  --color-gray-20: var(--p-05) !important;
+  --color-gray-30: var(--p-05) !important;
+  --color-gray-40: var(--p-04) !important;
+  --color-gray-50: var(--p-03) !important;
+  --color-gray-60: #48484a !important;
+  --color-gray-70: var(--p-02) !important;
+  --color-gray-80: var(--p-01) !important;
+  --color-gray-90: var(--p-00) !important;
+  --color-blue-30: var(--p-0D) !important;
+  --color-blue-40: var(--p-0D) !important;
+  --color-blue-50: var(--p-0D) !important;
+  --color-blue-60: var(--p-0D) !important;
+  --color-red-40: var(--p-08) !important;
+  --color-red-50: var(--p-08) !important;
+  --color-red-60: var(--p-08) !important;
+  --color-red-70: var(--p-08) !important;
+  --color-green-50: var(--p-0B) !important;
+  --color-purple-50: var(--p-03) !important;
+  --color-orange-50: var(--p-09) !important;
+  --color-amber-50: var(--p-0D) !important;
+  --color-yellow-30: var(--p-0D) !important;
+  --color-surface-base: var(--p-00) !important;
+  --color-surface-raised: var(--p-01) !important;
+  --color-surface-subtle: var(--p-01) !important;
+  --color-surface-lower: var(--p-00) !important;
+  --color-surface-deep: var(--p-02) !important;
+  --color-surface-border: var(--line) !important;
+  --color-surface-border-intense: var(--fill-strong) !important;
+  --color-text-base: var(--p-05) !important;
+  --color-text-secondary: var(--p-04) !important;
+  --color-text-muted: var(--p-03) !important;
+  --color-text-highlight: var(--p-0D) !important;
+  --color-text-critical: var(--p-08) !important;
+  --primary: var(--p-0D) !important;
+  --layout-border-0: var(--line) !important;
+  --layout-border-1: var(--line) !important;
+  --layout-border-2: var(--line) !important;
+  --selected-item-color: var(--p-0D) !important;
+  --selected-item-text-color: var(--p-00) !important;
+  --unread-color: var(--p-0D) !important;
+
+  --button-border-radius: 8px !important;
+  --button-border-color: transparent !important;
+  --button-background-color: var(--fill) !important;
+  --button-hover-background-color: var(--fill-strong) !important;
+  --button-active-background-color: rgba(255, 255, 255, 0.16) !important;
+  --button-primary-border-color: transparent !important;
+  --button-primary-shadow: none !important;
+  --button-primary-hover-shadow: none !important;
+  --button-pressed-shadow: none !important;
+  --toolbarbutton-hover-bordercolor: transparent !important;
+  --toolbarbutton-active-bordercolor: transparent !important;
+  --toolbarbutton-header-bordercolor: transparent !important;
+  --toolbar-button-hover-border-color: transparent !important;
+  --toolbar-button-active-border-color: transparent !important;
+  --toolbarbutton-background-color-hover: var(--fill) !important;
+  --toolbarbutton-background-color-active: var(--fill-strong) !important;
+  --sidebar-border-color: var(--line) !important;
+  --chrome-content-separator-color: transparent !important;
+
+  --search-bar-background: var(--fill) !important;
+  --search-bar-focus-background: var(--fill) !important;
+  --search-bar-border-color: transparent !important;
+  --focus-outline-color: color-mix(in srgb, var(--p-0D) 60%, transparent) !important;
+
+  --arrowpanel-background: var(--p-01) !important;
+  --arrowpanel-border-color: var(--line) !important;
+  --arrowpanel-border-radius: 12px !important;
+}
+
+/* ---- Icons: 20px, 18 where they sit next to text ---- */
+
+:root { --icon-size: 20px !important; --folder-pane-icon-size: 20px !important; }
+#folderTree .icon { inline-size: 18px !important; block-size: 18px !important; }
+#button-appmenu .toolbarbutton-icon, .message-header-view-button .toolbarbutton-icon {
+  inline-size: 20px !important;
+  block-size: 20px !important;
+  padding: 0 !important;
+}
+#starMessageButton, #starMessageButton img { inline-size: 20px !important; block-size: 20px !important; background-size: 20px !important; }
+#unifiedToolbarContent .search-button-icon, .qfb-search-button-icon { inline-size: 18px !important; block-size: 18px !important; }
+#threadTree .card-layout :is(.attachment-icon, .tree-button-flag) { inline-size: 18px !important; block-size: 18px !important; background-size: 18px !important; }
+#appMenu-popup .subviewbutton > .toolbarbutton-icon, #composeToolbar2 .toolbarbutton-icon { inline-size: 18px !important; block-size: 18px !important; padding: 0 !important; }
+
+/* ---- The window: glass, with nothing painted on top ---- */
+
+:root:has(#messengerBody), #msgcomposeWindow {
+  appearance: none !important;
+  background: var(--p-window) !important;
+}
+:root:has(#messengerBody) > body, #msgcomposeWindow > body,
+#navigation-toolbox, #titlebar, unified-toolbar, #unifiedToolbarContainer, #tabs-toolbar,
+#messengerBody, #tabmail-container, #tabmail, #tabmail-tabbox, #tabpanelcontainer,
+#mail3PaneTab, #tabpanelcontainer browser {
+  appearance: none !important;
+  background: transparent !important;
+}
+:root:has(> #paneLayout), #paneLayout,
+#folderPaneHeaderBar, #threadPane, #threadPaneHeaderBar, #threadTree, #messagePane, #accountCentralBrowser,
+:root:has(#messagepanebox), :root:has(#messagepanebox) > body,
+#messagepanebox, #messageHeader, #singleMessage, #messagepane {
+  background: transparent !important;
+}
+
+/* Hyprland tiles and closes windows: no buttons for it. */
+.titlebar-buttonbox-container { display: none !important; }
+
+/* No column of apps on the left: contacts are on Ctrl+Shift+B, the calendar on Ctrl+Shift+C. */
+#spacesToolbar, #spacesPinnedButton { display: none !important; }
+#spacesToolbar ~ #messengerBody,
+#spacesToolbar ~ #navigation-toolbox #titlebar { margin-inline-start: 0 !important; }
+#spacesToolbar ~ #navigation-toolbox #unifiedToolbarContainer { inline-size: 100vw !important; }
+
+/* Nor a status bar or a "know your rights" one. */
+#status-bar, #mail-notification-box, .notificationbox-stack:has([value="about-rights"]) { display: none !important; }
+
+/* ---- Top bar: a centred search and the menu ---- */
+
+unified-toolbar { border: 0 !important; }
+#unifiedToolbar { padding: 8px 10px 4px !important; }
+#unifiedToolbarContent { padding: 3px !important; justify-content: center !important; }
+#unifiedToolbarContent .search-bar {
+  --button-border-radius: 10px !important;
+  flex: 0 1 480px !important;
+  min-block-size: 32px !important;
+}
+#unifiedToolbarContent li:has(.search-bar), #unifiedToolbarContent li.global-search { flex: 0 1 480px !important; }
+#unifiedToolbarContent .spacer { flex: 0 0 0 !important; }
+/* The menu's room on the left too, so the search is in the middle for real. */
+#unifiedToolbar::before { content: ""; inline-size: 32px; flex: none; }
+#button-appmenu {
+  margin: 0 !important;
+  inline-size: 32px !important;
+  block-size: 32px !important;
+  border: 0 !important;
+  opacity: 0.7;
+}
+#button-appmenu:hover { opacity: 1; }
+
+/* With one tab: over the folders, the menu above the search (interface.js). */
+:root[sidebar-search] {
+  & #navigation-toolbox {
+    position: fixed !important;
+    inset: 0 auto auto 0 !important;
+    inline-size: var(--sidebar-width) !important;
+    z-index: 3 !important;
+    pointer-events: none !important;
+  }
+  & #spacesToolbar ~ #navigation-toolbox #unifiedToolbarContainer, & #unifiedToolbarContainer { inline-size: var(--sidebar-width) !important; }
+  & #unifiedToolbar { flex-wrap: wrap !important; padding: 8px !important; gap: 8px !important; }
+  & #unifiedToolbar::before { display: none !important; }
+  & #button-appmenu { order: -1; }
+  & #unifiedToolbarContent { flex: 1 0 100% !important; padding: 0 !important; }
+  & #unifiedToolbarContent :is(li, .search-bar) { flex: 1 1 100% !important; }
+  & #unifiedToolbarContent .spacer { display: none !important; }
+  & :is(#button-appmenu, .search-bar) { pointer-events: auto !important; }
+}
+/* The room they take there. */
+:root[sidebar-search] #folderPaneHeaderBar { padding: 8px 0 50px 36px !important; }
+
+/* Tabs as pills, only there when there is more than one. */
+#tabs-toolbar { box-shadow: none !important; padding: 2px 10px 6px !important; }
+.tabmail-tab { border-radius: 8px !important; margin-inline-end: 4px !important; }
+.tabmail-tab .tab-background { background: transparent !important; border: 0 !important; box-shadow: none !important; border-radius: 8px !important; }
+.tabmail-tab:hover .tab-background { background: var(--hover) !important; }
+.tabmail-tab[selected] .tab-background { background: var(--fill) !important; }
+.tabmail-tab .tab-line { display: none !important; }
+
+/* ---- Folders ---- */
+
+/* Column widths until they are dragged by hand. */
+#paneLayout:not([style*="folderPaneSplitter-width"]) { --folderPaneSplitter-width: 16em !important; }
+#paneLayout.layout-vertical:not([style*="messagePaneSplitter-width"]) {
+  --messagePaneSplitter-width: calc((100vw - 16em) * 0.66) !important;
+}
+
+/* A shade darker than the rest of the glass, so it reads as a sidebar. */
+#folderPane { padding: 0 8px !important; background: rgba(0, 0, 0, 0.18) !important; }
+/* The opaque strips that fake a scroll shadow. */
+.sidebar-panel-scroll::before, .sidebar-panel-scroll::after { display: none !important; }
+#folderPaneHeaderBar { padding: 4px 4px 10px !important; gap: 4px !important; border: 0 !important; }
+/* Write: one more icon, not a big blue button. */
+#folderPaneWriteMessage {
+  background-color: transparent !important;
+  background-image: var(--icon-pencil) !important;
+  background-position: center !important;
+  color: var(--p-05) !important;
+  font-size: 0 !important;
+  inline-size: 32px !important;
+  min-inline-size: 32px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  order: -1;
+}
+#folderPaneWriteMessage:hover { background-color: var(--fill) !important; }
+#folderPaneHeaderBar .button { min-block-size: 32px !important; }
+/* Its options (kinds of folders to show) are also in the main menu, View. */
+#folderPaneMoreButton { display: none !important; }
+/* Mail comes in by itself (F5 asks for it by hand). */
+#folderPaneGetMessages { display: none !important; }
+/* What Microsoft keeps in a mailbox besides mail. "Journal" gives it away: only
+   its accounts have one. */
+#folderTree li[data-server-type]:has(> ul > li[aria-label^="Journal"]) > ul > li:is(
+  [aria-label^="Journal"], [aria-label^="Calendar"], [aria-label^="Contact"],
+  [aria-label^="Notas"], [aria-label^="Notes"], [aria-label^="Tareas"], [aria-label^="Tasks"],
+  [aria-label^="Bandeja de salida"], [aria-label^="Outbox"],
+  [aria-label^="Historial de conversaciones"], [aria-label^="Conversation History"]
+) { display: none !important; }
+/* Thunderbird's own mailbox, unused and impossible to delete. */
+#folderTree > li > ul > li[data-server-type="none"] { display: none !important; }
+
+#folderTree {
+  & .container {
+    border: 0 !important;
+    border-radius: 8px !important;
+    margin-inline: 0 !important;
+    block-size: 32px !important;
+    min-block-size: 32px !important;
+    background: transparent !important;
+    transition: none !important;
+  }
+  & li:not(.selected) > .container:hover { background: var(--hover) !important; }
+  & li.selected > .container { background: var(--fill-strong) !important; color: var(--p-07) !important; }
+  /* One colour for every icon; Thunderbird paints each folder its own. */
+  & .icon {
+    --icon-color: var(--p-04) !important;
+    fill: transparent !important;
+  }
+  & li.selected > .container > .icon { --icon-color: var(--p-0D) !important; }
+  & .new-icon { display: none !important; }
+  & .new-messages > .container > .name { color: inherit !important; }
+  & .name { font-weight: 400 !important; }
+  & .unread > .container > .name { font-weight: 600 !important; }
+  & .account-indicator { display: none !important; }
+  /* Accounts are headings of their folders. */
+  & li[data-server-type] > .container {
+    margin-block-start: 12px !important;
+    & > .icon { display: none !important; }
+    & > .name { font-size: 0.85rem !important; font-weight: 600 !important; color: var(--p-04) !important; }
+  }
+  /* Folders made by hand, apart from the mailbox's own. */
+  & li[data-folder-type] + li:not([data-folder-type]) { margin-block-start: 12px !important; }
+  & li.selected[data-server-type] > .container > .name { color: var(--p-05) !important; }
+  & > li > .mode-container {
+    border: 0 !important;
+    & > .mode-name { font-size: 0.85rem !important; color: var(--p-03) !important; }
+  }
+  & .twisty-icon { opacity: 0.5; }
+}
+.folder-count-badge {
+  background: transparent !important;
+  border: 0 !important;
+  color: var(--p-03) !important;
+  font-weight: 500 !important;
+  font-size: 0.85rem !important;
+}
+
+/* ---- Message list ---- */
+
+#threadPaneHeaderBar { border: 0 !important; padding: 4px 16px 10px !important; }
+#threadPaneFolderName { font-size: 1.25rem !important; font-weight: 700 !important; }
+.thread-pane-count-info { color: var(--p-03) !important; font-size: 0.9rem !important; }
+#threadPaneQuickFilterButton { font-size: 0 !important; gap: 0 !important; & > span { display: none !important; } }
+#threadPaneQuickFilterButton, #threadPaneDisplayButton {
+  background-color: transparent !important;
+  border: 0 !important;
+  min-block-size: 32px !important;
+  min-inline-size: 32px !important;
+  &:hover { background-color: var(--fill) !important; }
+}
+#threadPaneQuickFilterButton {
+  padding: 0 !important;
+  background-position: center !important;
+  &::before, &::after { display: none !important; }
+}
+#threadPaneQuickFilterButton[aria-pressed="true"] { color: var(--p-0D) !important; }
+#qfb-sticky { display: none !important; }
+#quick-filter-bar .check-button {
+  background-color: transparent !important;
+  background-position: center !important;
+  border: 0 !important;
+  padding: 0 !important;
+  inline-size: 32px !important;
+  min-block-size: 32px !important;
+  & > span, &::before, &::after { display: none !important; }
+  &:hover { background-color: var(--fill) !important; }
+  &[aria-pressed="true"] { color: var(--p-0D) !important; }
+}
+#quick-filter-bar { background: transparent !important; border: 0 !important; padding: 0 12px 8px !important; }
+
+#threadTree[rows="thread-card"] {
+  & .card-layout {
+    --tree-card-background: transparent !important;
+    --tree-card-border: transparent !important;
+    & > td { padding-inline: 8px !important; padding-block: 1px !important; }
+    & .card-container {
+      border: 0 !important;
+      border-radius: 10px !important;
+      box-shadow: none !important;
+      background: transparent !important;
+      transition: none !important;
+    }
+    &:hover .card-container { background: var(--hover) !important; }
+    &.selected .card-container { background: var(--fill-strong) !important; }
+    & .sender { font-size: 1rem !important; font-weight: 500 !important; color: var(--p-05) !important; }
+    & .thread-card-subject-container { padding-inline-start: 0 !important; }
+    /* The column of the replies button, there even on messages with none. */
+    &:not(.children) .thread-card-subject-container { margin-inline-start: calc(-1 * var(--thread-card-content-gap)) !important; }
+    /* The dot, level with the sender. */
+    & .read-status-column { padding-block-start: 9px !important; }
+    & :is(.sender, .subject) { padding-inline-start: 0 !important; }
+    & .subject { font-weight: 400 !important; color: var(--p-04) !important; }
+    & .date { font-size: 0.85rem !important; color: var(--p-03) !important; opacity: 1 !important; }
+    &[data-properties~="unread"] {
+      --read-status-icon: var(--icon-dot) !important;
+      --read-status-fill: var(--p-0D) !important;
+      --read-status-stroke: var(--p-0D) !important;
+      & .sender { font-weight: 700 !important; color: var(--p-07) !important; }
+      & .subject { font-weight: 500 !important; color: var(--p-05) !important; }
+      & .date { font-weight: 400 !important; }
+    }
+    /* What a message can be done with shows up when it is pointed at. */
+    & .tree-button-more, & .tree-button-spam { display: none !important; }
+    &:not(:hover, [data-properties~="flagged"]) .tree-button-flag { visibility: hidden !important; }
+  }
+}
+
+/* The panes are told apart by a hairline. */
+hr[is="pane-splitter"] { border-color: var(--line) !important; }
+
+/* ---- Message ---- */
+
+#messageHeader { padding: 6px 20px 14px !important; border-block-end: 1px solid var(--line) !important; }
+/* Actions as icons; their names are in the tooltip. */
+.message-header-view-button {
+  border: 0 !important;
+  border-radius: 8px !important;
+  min-inline-size: 32px !important;
+  min-block-size: 32px !important;
+  justify-content: center !important;
+  fill: transparent !important;
+  color: var(--p-04) !important;
+  & .toolbarbutton-text { display: none !important; }
+  &:hover { color: var(--p-07) !important; }
+  & > .toolbarbutton-menubutton-button { border: 0 !important; padding-inline: 8px !important; }
+  & > .toolbarbutton-menubutton-dropmarker { display: none !important; }
+}
+#otherActionsButton .toolbarbutton-menu-dropmarker { display: none !important; }
+/* The way back to a message's own colours, only when the header is pointed at. */
+#messageHeader:not(:hover, :focus-within) #darkReaderToggle { opacity: 0 !important; }
+/* No "add to contacts" next to every address (it is in the address's menu). */
+#messageHeader .recipient-address-book-button:not(.in-address-book) { display: none !important; }
+#expandedsubjectBox { font-size: 1.35rem !important; font-weight: 700 !important; }
+.message-header-label { color: var(--p-03) !important; opacity: 1 !important; }
+.message-header-datetime { color: var(--p-03) !important; font-size: 0.9rem !important; }
+
+/* Notices inside a message ("remote content blocked"): a quiet strip. */
+#mail-notification-top { border: 0 !important; background: transparent !important; }
+#mail-notification-top > .notificationbox-stack { background: transparent !important; }
+#mail-notification-top notification-message {
+  --message-bar-background-color: var(--fill) !important;
+  --message-bar-text-color: var(--p-04) !important;
+  --secondary-button-background: var(--fill) !important;
+  --secondary-button-background-hover: var(--fill-strong) !important;
+  --secondary-button-border: transparent !important;
+  --secondary-button-color: var(--p-05) !important;
+  border-radius: 10px !important;
+  overflow: hidden !important;
+  margin: 10px 16px 0 !important;
+}
+#attachmentView, #attachmentBar { background: transparent !important; border-color: var(--line) !important; }
+
+/* ---- Menus ---- */
+
+menupopup, panel {
+  --panel-background: var(--p-01) !important;
+  --panel-border-color: var(--line) !important;
+  --panel-border-radius: 12px !important;
+}
+
+/* The main menu, without what is set here or only got in the way. */
+#appMenu-popup [data-extension-injected="tbpro-system-add-on@thunderbird.net"], #appMenu-addon-banners,
+#appmenu_new, #appmenu_open, #appmenu_createPopupMenuSeparator,
+#appmenu_createPopupMenuSeparator + #appmenu_open + toolbarseparator,
+#appMenu-uiDensity-controls, #appmenu_help, #appmenu-quit,
+#appMenu-mainViewItems toolbarseparator:has(+ #appmenu-quit) { display: none !important; }
+
+/* ---- Writing ---- */
+
+#compose-toolbox, #compose-toolbox > toolbar, #composeContentBox, #MsgHeadersToolbar, #FormatToolbox, #FormatToolbar,
+#messageArea, #messageEditor, #attachmentArea, #attachmentArea > summary, #attachmentBucket {
+  appearance: none !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  border: 0 !important;
+}
+/* The menu bar shows up with Alt. */
+#compose-toolbar-menubar2:not(:has([_moz-menuactive], [open])) { block-size: 0 !important; min-block-size: 0 !important; overflow: hidden !important; padding: 0 !important; }
+#composeToolbar2 { padding: 8px 12px !important; }
+#composeToolbar2 toolbarbutton { border-radius: 8px !important; }
+#composeToolbar2 .toolbarbutton-menubutton-dropmarker { border: 0 !important; opacity: 0.5; }
+#composeToolbar2 toolbarbutton:not(#button-send) { color: var(--p-04) !important; }
+/* What sends is the one thing in colour. */
+#button-send:not([disabled]) { color: var(--p-0D) !important; }
+#MsgHeadersToolbar { padding: 4px 16px 8px !important; }
+#MsgHeadersToolbar :is(.address-container, #msgSubject, #msgIdentity) {
+  background: transparent !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  outline: none !important;
+  box-shadow: none !important;
+}
+#top-gradient-box, .address-row, #subject-box { border-block-end: 1px solid var(--line) !important; padding-block: 3px !important; }
+#msgSubject { font-weight: 600 !important; }
+.address-pill { background: var(--fill-strong) !important; border: 0 !important; border-radius: 8px !important; }
+#FormatToolbar { padding: 4px 16px !important; opacity: 0.6; }
+#FormatToolbar:hover, #FormatToolbar:focus-within { opacity: 1; }
+#msgcomposeWindow #headersSplitter { border-color: transparent !important; }

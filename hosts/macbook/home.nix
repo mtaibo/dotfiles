@@ -4,6 +4,7 @@
     ../../modules/home/browsers/password-managers.nix
     ../../modules/home/dev.nix
     ../../modules/home/blender.nix
+    ../../modules/home/thunderbird.nix
     ../../tools/desktop
     ../../tools/mac
     ../../tools/dot-bridge

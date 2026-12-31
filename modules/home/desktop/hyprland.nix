@@ -143,7 +143,7 @@ in {
         "ignorealpha 0, vicinae"
       ];
 
-      # Firefox marks a tiled window fully opaque, so Hyprland would draw
+      # Firefox and Thunderbird mark a tiled window fully opaque, so Hyprland would draw
       # nothing behind its glass; any opacity below 1 makes it blend.
       #
       # Proton games have no system tray to dock into, so Wine draws launcher
@@ -170,7 +170,7 @@ in {
           trayApps = "^steam_app_([0-9]?[0-9]?[0-9]?[0-9]?[0-9]|[0-9]{7}[0-9]*|[013-9][0-9]{5}|2[0-35-9][0-9]{4}|24[0-35-9][0-9]{3}|244[013-9][0-9]{2}|2442[02-9][0-9]|24421[1-9])$";
         in
         [
-        "opacity 0.99 override, class:^(firefox)$"
+        "opacity 0.99 override, class:^(firefox|thunderbird)$"
         # Firefox asks to maximize new windows once they load; tiled ones already
         # fill their place. Fullscreen (videos, F11) is another event.
         "suppressevent maximize, class:^(firefox)$"

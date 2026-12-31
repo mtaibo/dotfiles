@@ -74,7 +74,7 @@ in {
   # TPCloud and games; university dev toolchains and full Neovim IDE are for
   # migueltaibo only.
   home-manager.users = {
-    migueltaibo.imports = [ ../home ../home/dev.nix ../home/desktop ../home/browsers/password-managers.nix ];
+    migueltaibo.imports = [ ../home ../home/dev.nix ../home/desktop ../home/browsers/password-managers.nix ../home/thunderbird.nix ];
     pablotaibo = {
       imports = [ ../home ../home/desktop ];
       dotfiles.nvim.ide = false;

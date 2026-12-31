@@ -1,0 +1,89 @@
+// What userChrome.css can't do by itself. Autoconfig script (loaded from
+// mozilla.cfg, see modules/home/thunderbird.nix), so Linux only: without it
+// the search stays in its own bar and messages keep a solid background.
+(() => {
+  // Wide messages are made smaller to fit, down to this; past it they scroll.
+  const MIN_ZOOM = 0.6;
+
+  // Messages, read or being written, on the window's glass: a <browser> paints
+  // an opaque background behind its page unless it has this attribute
+  // (assets/thunderbird/userContent.css makes the messages see-through).
+  const showGlass = browser => browser.setAttribute("transparent", "true");
+
+  const fitMessages = (win, browser) => {
+    const fit = () => {
+      const page = browser.contentDocument?.documentElement;
+      if (!page || !/^(imap|mailbox|ews|file)/.test(browser.currentURI?.scheme ?? "")) {
+        return;
+      }
+      browser.fullZoom = 1;
+      const ratio = page.clientWidth / page.scrollWidth;
+      if (ratio > 0 && ratio < 1) {
+        browser.fullZoom = Math.max(MIN_ZOOM, ratio);
+      }
+    };
+    // Capturing: the load of the message, and of each of its images.
+    browser.addEventListener("load", fit, true);
+    let width = 0;
+    new win.ResizeObserver(([entry]) => {
+      if (entry.contentRect.width !== width) {
+        width = entry.contentRect.width;
+        fit();
+      }
+    }).observe(browser);
+  };
+
+  // With a single tab, the search and the menu go at the top of the folders
+  // instead of in a bar of their own. They belong to different documents, so
+  // both get told, and the window learns how wide the folders are.
+  const followSidebar = win => {
+    const root = win.document.documentElement;
+    const tabmail = win.document.getElementById("tabmail");
+    const watched = new WeakSet();
+    const update = () => {
+      const pane = tabmail.currentAbout3Pane;
+      const folders = pane?.document.getElementById("folderPane");
+      if (folders && !watched.has(folders)) {
+        watched.add(folders);
+        new pane.ResizeObserver(update).observe(folders);
+      }
+      const width = folders?.getBoundingClientRect().width ?? 0;
+      const joined = width > 0 && tabmail.tabInfo.length === 1;
+      root.style.setProperty("--sidebar-width", `${width}px`);
+      root.toggleAttribute("sidebar-search", joined);
+      pane?.document.documentElement.toggleAttribute("sidebar-search", joined);
+    };
+    for (const type of ["TabOpen", "TabClose", "TabSelect"]) {
+      tabmail.tabContainer.addEventListener(type, () => win.setTimeout(update));
+    }
+    // The folders load in a document of their own.
+    const wait = win.setInterval(() => {
+      if (tabmail.currentAbout3Pane?.document.getElementById("folderPane")) {
+        win.clearInterval(wait);
+        update();
+      }
+    }, 50);
+  };
+
+  Services.obs.addObserver(win => {
+    win.addEventListener("DOMContentLoaded", () => {
+      try {
+        const doc = win.document;
+        const message = doc.getElementById("messagepane");
+        const editor = doc.getElementById("messageEditor");
+        if (message) {
+          showGlass(message);
+          fitMessages(win, message);
+        }
+        if (editor) {
+          showGlass(editor);
+        }
+        if (doc.getElementById("messengerBody")) {
+          win.addEventListener("load", () => followSidebar(win), { once: true });
+        }
+      } catch (e) {
+        Cu.reportError(e);
+      }
+    }, { once: true });
+  }, "chrome-document-global-created");
+})();

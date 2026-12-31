@@ -1,0 +1,22 @@
+/* Messages on the window's glass. Thunderbird's dark mode already takes light
+   backgrounds out of them; this takes out the grey it puts instead. */
+@-moz-document url-prefix("imap:"), url-prefix("mailbox:"), url-prefix("ews:"), url-prefix("file:") {
+  @media (prefers-color-scheme: dark) {
+    html { background: transparent !important; color: var(--p-05) !important; }
+    :link { color: var(--p-0D); }
+  }
+  /* Dark mode off for one message: paper. */
+  @media (prefers-color-scheme: light) {
+    html { background: #ffffff !important; }
+  }
+  /* Images shrink to their place in the message, not to the window: that left
+     them narrower than the text around them. */
+  img[shrinktofit] { max-inline-size: 100% !important; }
+  body:has(> .moz-text-plain, > .moz-text-flowed) { margin: 16px 20px !important; line-height: 1.5 !important; }
+}
+
+/* The message being written. */
+@-moz-document url("about:blank?compose") {
+  html, body { background: transparent !important; color: var(--p-05) !important; }
+  body { margin: 12px 20px !important; }
+}
