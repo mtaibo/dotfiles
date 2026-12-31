@@ -83,19 +83,19 @@
   --arrowpanel-border-radius: 12px !important;
 }
 
-/* ---- Icons: 20px, 18 where they sit next to text ---- */
+/* ---- Icons: 22px, 20 where they sit next to text ---- */
 
-:root { --icon-size: 20px !important; --folder-pane-icon-size: 20px !important; }
-#folderTree .icon { inline-size: 18px !important; block-size: 18px !important; }
+:root { --icon-size: 22px !important; --folder-pane-icon-size: 22px !important; }
+#folderTree .icon { inline-size: 20px !important; block-size: 20px !important; }
 #button-appmenu .toolbarbutton-icon, .message-header-view-button .toolbarbutton-icon {
-  inline-size: 20px !important;
-  block-size: 20px !important;
+  inline-size: 22px !important;
+  block-size: 22px !important;
   padding: 0 !important;
 }
-#starMessageButton, #starMessageButton img { inline-size: 20px !important; block-size: 20px !important; background-size: 20px !important; }
-#unifiedToolbarContent .search-button-icon, .qfb-search-button-icon { inline-size: 18px !important; block-size: 18px !important; }
-#threadTree .card-layout :is(.attachment-icon, .tree-button-flag) { inline-size: 18px !important; block-size: 18px !important; background-size: 18px !important; }
-#appMenu-popup .subviewbutton > .toolbarbutton-icon, #composeToolbar2 .toolbarbutton-icon { inline-size: 18px !important; block-size: 18px !important; padding: 0 !important; }
+#starMessageButton, #starMessageButton img { inline-size: 22px !important; block-size: 22px !important; background-size: 22px !important; }
+#unifiedToolbarContent .search-button-icon, .qfb-search-button-icon { inline-size: 20px !important; block-size: 20px !important; }
+#threadTree .card-layout :is(.attachment-icon, .tree-button-flag) { inline-size: 20px !important; block-size: 20px !important; background-size: 20px !important; }
+#appMenu-popup .subviewbutton > .toolbarbutton-icon, #composeToolbar2 .toolbarbutton-icon { inline-size: 20px !important; block-size: 20px !important; padding: 0 !important; }
 
 /* ---- The window: glass, with nothing painted on top ---- */
 
@@ -162,7 +162,7 @@ unified-toolbar { border: 0 !important; }
     pointer-events: none !important;
   }
   & #spacesToolbar ~ #navigation-toolbox #unifiedToolbarContainer, & #unifiedToolbarContainer { inline-size: var(--sidebar-width) !important; }
-  & #unifiedToolbar { flex-wrap: wrap !important; padding: 8px !important; gap: 8px !important; }
+  & #unifiedToolbar { flex-wrap: wrap !important; padding: 18px 8px 8px !important; gap: 10px !important; }
   & #unifiedToolbar::before { display: none !important; }
   & #button-appmenu { order: -1; }
   & #unifiedToolbarContent { flex: 1 0 100% !important; padding: 0 !important; }
@@ -171,7 +171,7 @@ unified-toolbar { border: 0 !important; }
   & :is(#button-appmenu, .search-bar) { pointer-events: auto !important; }
 }
 /* The room they take there. */
-:root[sidebar-search] #folderPaneHeaderBar { padding: 8px 0 50px 36px !important; }
+:root[sidebar-search] #folderPaneHeaderBar { padding: 18px 0 54px 36px !important; }
 
 /* Tabs as pills, only there when there is more than one. */
 #tabs-toolbar { box-shadow: none !important; padding: 2px 10px 6px !important; }
@@ -272,7 +272,7 @@ unified-toolbar { border: 0 !important; }
 
 /* ---- Message list ---- */
 
-#threadPaneHeaderBar { border: 0 !important; padding: 4px 16px 10px !important; }
+#threadPaneHeaderBar { border: 0 !important; padding: 12px 16px 12px !important; }
 #threadPaneFolderName { font-size: 1.25rem !important; font-weight: 700 !important; }
 .thread-pane-count-info { color: var(--p-03) !important; font-size: 0.9rem !important; }
 #threadPaneQuickFilterButton { font-size: 0 !important; gap: 0 !important; & > span { display: none !important; } }
@@ -348,7 +348,8 @@ hr[is="pane-splitter"] { border-color: var(--line) !important; }
 /* On wide windows the header, its buttons and the message (userContent.css)
    share a column in the middle, instead of running to the edges. */
 #messagepanebox { --column: max(20px, (100vw - 780px) / 2); }
-#messageHeader { padding: 6px var(--column) 14px !important; border-block-end: 1px solid var(--line) !important; }
+#messageHeader { padding: 16px var(--column) 10px !important; border: 0 !important; }
+#expandedtoRow, #expandedsubjectRow { margin-block-start: 6px !important; }
 /* Actions as icons; their names are in the tooltip. */
 .message-header-view-button {
   border: 0 !important;

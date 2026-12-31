@@ -14,9 +14,12 @@
   /* Images shrink to their place in the message, not to the window: that left
      them narrower than the text around them. */
   img[shrinktofit] { max-inline-size: 100% !important; }
+  /* The interface's font, for messages without their own. */
+  html { font-family: system-ui; }
   /* A column in the middle, like the header's (userChrome.css). Wider messages
-     grow past it; in narrow windows designed ones keep their own margins. */
-  body:not(:has(table)) {
+     grow past it; in narrow windows designed ones keep their own margins.
+     Designed means with tables, leaving out the hidden ones Thunderbird adds. */
+  body:not(:has(table:not([class^="moz-"]))) {
     box-sizing: border-box !important;
     max-inline-size: 820px !important;
     margin: 16px auto !important;
@@ -24,7 +27,7 @@
     line-height: 1.5;
   }
   @media (width > 780px) {
-    body:has(table) {
+    body:has(table:not([class^="moz-"])) {
       box-sizing: border-box !important;
       min-inline-size: min-content !important;
       max-inline-size: 780px !important;

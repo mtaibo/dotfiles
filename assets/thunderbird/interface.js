@@ -1,6 +1,5 @@
-// What userChrome.css can't do by itself. Autoconfig script (loaded from
-// mozilla.cfg, see modules/home/thunderbird.nix), so Linux only: without it
-// the search stays in its own bar and messages keep a solid background.
+// What userChrome.css can't do by itself. Autoconfig script, loaded from
+// mozilla.cfg (see modules/home/thunderbird.nix).
 (() => {
   // Wide messages are made smaller to fit, down to this; past it they scroll.
   const MIN_ZOOM = 0.6;

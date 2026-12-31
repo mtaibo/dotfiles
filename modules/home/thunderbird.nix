@@ -5,10 +5,17 @@ let
   inherit (pkgs.stdenv.hostPlatform) isDarwin;
   c = config.lib.stylix.colors;
   bases = lib.genAttrs (map (n: "0${n}") (lib.stringToCharacters "0123456789ABCDEF")) (n: "#${c."base${n}"}");
-  # The same glass as Firefox's. Nothing blurs behind it on macOS, so it's solid there.
-  window =
-    if isDarwin then "#${c.base00}"
-    else "rgba(${c.base00-rgb-r}, ${c.base00-rgb-g}, ${c.base00-rgb-b}, ${toString config.stylix.opacity.terminal})";
+  # The same glass as Firefox's.
+  window = "rgba(${c.base00-rgb-r}, ${c.base00-rgb-g}, ${c.base00-rgb-b}, ${toString config.stylix.opacity.terminal})";
+  # On macOS the app has to ask for the blur itself, with kitty's radius.
+  macosBlur = pkgs.replaceVars ../../assets/firefox/macos-blur.js {
+    blurRadius = toString config.programs.kitty.settings.background_blur;
+  };
+  thunderbird = pkgsUnstable.thunderbird.override {
+    extraPrefsFiles = [ (pkgs.writeText "interface.js" (builtins.readFile ../../assets/thunderbird/interface.js)) ]
+      ++ lib.optional isDarwin macosBlur;
+    extraAutoConfig = ''pref("general.config.sandbox_enabled", false);'';
+  };
   palette = ''
     :root {
     ${lib.concatStrings (lib.mapAttrsToList (n: v: "  --p-${n}: ${v};\n") bases)}  --p-window: ${window};
@@ -49,10 +56,14 @@ let
 in {
   programs.thunderbird = {
     enable = true;
-    package = if isDarwin then pkgsUnstable.thunderbird else pkgsUnstable.thunderbird.override {
-      extraPrefsFiles = [ (pkgs.writeText "interface.js" (builtins.readFile ../../assets/thunderbird/interface.js)) ];
-      extraAutoConfig = ''pref("general.config.sandbox_enabled", false);'';
-    };
+    # On macOS nixpkgs leaves autoconfig.js where only Firefox looks for it.
+    package = if !isDarwin then thunderbird else thunderbird.overrideAttrs (old: {
+      buildCommand = old.buildCommand + ''
+        resources="$out/Applications/Thunderbird.app/Contents/Resources"
+        mkdir -p "$resources/defaults/pref"
+        cp "$resources/browser/defaults/preferences/autoconfig.js" "$resources/defaults/pref/"
+      '';
+    });
     profiles.default = {
       isDefault = true;
       settings = {

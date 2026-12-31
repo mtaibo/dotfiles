@@ -1,11 +1,11 @@
-// macOS only: blurs the desktop behind Firefox's glass. Hyprland does it on
-// Linux, but macOS leaves see-through windows sharp unless the app asks, so
-// this autoconfig script (see modules/home/browsers/firefox-darwin.nix) makes
-// the same window server call as kitty's background_blur, with its radius.
+// macOS only: blurs the desktop behind Firefox's and Thunderbird's glass.
+// Hyprland does it on Linux, but macOS leaves see-through windows sharp unless
+// the app asks, so this autoconfig script (see modules/home/thunderbird.nix and
+// modules/home/browsers/firefox-darwin.nix) makes the same window server call as kitty's background_blur, with its radius.
 (() => {
   const RADIUS = @blurRadius@;
 
-  Services.obs.addObserver(win => {
+  const blur = win => {
     try {
       const { ctypes } = ChromeUtils.importESModule("resource://gre/modules/ctypes.sys.mjs");
       const objc = ctypes.open("/usr/lib/libobjc.A.dylib");
@@ -38,5 +38,16 @@
     } catch (e) {
       Cu.reportError(e);
     }
-  }, "browser-delayed-startup-finished");
+  };
+
+  // Both apps announce their main windows like this, but not the one
+  // Thunderbird writes messages in.
+  Services.obs.addObserver(blur, "browser-delayed-startup-finished");
+  Services.obs.addObserver(win => {
+    win.addEventListener("load", () => {
+      if (win.document.documentElement.id === "msgcomposeWindow") {
+        blur(win);
+      }
+    }, { once: true });
+  }, "chrome-document-global-created");
 })();
