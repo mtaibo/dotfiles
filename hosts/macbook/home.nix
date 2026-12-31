@@ -9,6 +9,7 @@
     ../../tools/mac
     ../../tools/dot-bridge
     ../../modules/home/browsers/firefox-darwin.nix
+    ../../modules/home/darwin/app-icons.nix
     ../../modules/home/darwin/swift-apps.nix
   ];
 
@@ -20,18 +21,6 @@
   # Over SSH, macOS's zsh looks up the terminal before TERMINFO_DIRS is set and never
   # looks again; ~/.terminfo is always searched. macOS names the folder in hex (78 = x).
   home.file.".terminfo/78/xterm-kitty".source = "${pkgs.kitty.terminfo}/share/terminfo/78/xterm-kitty";
-
-  # Update Kitty's icon and refresh the Dock only when the icon actually changed.
-  home.activation.setKittyIcon = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-    KITTY_APP="$HOME/Applications/Home Manager Apps/kitty.app"
-    ICON_DST="$KITTY_APP/Contents/Resources/kitty.icns"
-    if [ -d "$KITTY_APP" ] && ! cmp -s ${../../assets/macos/kitty-icon.icns} "$ICON_DST" 2>/dev/null; then
-      $DRY_RUN_CMD cp ${../../assets/macos/kitty-icon.icns} "$ICON_DST"
-      $DRY_RUN_CMD touch "$KITTY_APP"
-      $DRY_RUN_CMD rm -f /var/folders/*/*/*/com.apple.dock.iconcache 2>/dev/null || true
-      $DRY_RUN_CMD killall Dock 2>/dev/null || true
-    fi
-  '';
 
   home.activation.registerKittyShortcut = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
     $DRY_RUN_CMD /usr/libexec/PlistBuddy -c "Add NSServicesStatus:'(Open Kitty Fullscreen - runWorkflowAsService - com.migueltaibo.OpenKittyFullscreen)' dict" \
