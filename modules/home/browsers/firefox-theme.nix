@@ -4,6 +4,15 @@
 let
   c = config.lib.stylix.colors;
   glass = "rgba(${c.base00-rgb-r}, ${c.base00-rgb-g}, ${c.base00-rgb-b}, ${toString config.stylix.opacity.terminal})";
+  # The palette for Bitwarden's popup, each colour also as the "r g b" it uses.
+  bitwarden = ''
+    @-moz-document regexp("moz-extension://[^/]+/popup/index\\.html.*") {
+      :root {
+    ${lib.concatMapStrings (n: let b = "base0${n}"; in
+      "    --p-0${n}: #${c.${b}}; --t-0${n}: ${c."${b}-rgb-r"} ${c."${b}-rgb-g"} ${c."${b}-rgb-b"};\n"
+    ) (lib.stringToCharacters "0123456789ABCDEF")}  }
+    }
+  '' + builtins.readFile ../../../assets/firefox/bitwarden.css;
 in {
   # Firefox looks like a native GTK app (firefox-gnome-theme) in our colours.
   stylix.targets.firefox = {
@@ -117,7 +126,7 @@ in {
       #appMenu-find-button2 { list-style-image: var(--gnome-icon-edit-find-symbolic) !important; }
       #appMenu-settings-button { list-style-image: var(--gnome-icon-settings-symbolic) !important; }
     '';
-    userContent = lib.mkAfter ''
+    userContent = lib.mkAfter (bitwarden + ''
       @-moz-document url("about:blank"), url("about:newtab"), url("about:home") {
         :root, body { background: transparent !important; }
       }
@@ -137,6 +146,6 @@ in {
           #LeftColumn { --left-column-glass-tint: 25% !important; }
         }
       }
-    '';
+    '');
   };
 }

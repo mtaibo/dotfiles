@@ -1,0 +1,133 @@
+/* Bitwarden's popup, and the windows it opens, with the desktop's look. The
+   palette (--p-00…--p-0F, and --t-… as "r g b") comes from
+   modules/home/browsers/firefox-theme.nix. Bitwarden's own names may change
+   with an update: what stops matching just goes back to its original look. */
+@-moz-document regexp("moz-extension://[^/]+/popup/index\\.html.*") {
+  /* ---- Colours: greys and one accent, in place of navy ---- */
+  :root, .theme_dark {
+    --color-gray-050: var(--p-07) !important;
+    --color-gray-100: var(--p-06) !important;
+    --color-gray-200: var(--p-05) !important;
+    --color-gray-300: var(--p-05) !important;
+    --color-gray-400: var(--p-04) !important;
+    --color-gray-500: var(--p-04) !important;
+    --color-gray-600: var(--p-03) !important;
+    --color-gray-700: var(--p-02) !important;
+    --color-gray-800: var(--p-01) !important;
+    --color-gray-900: var(--p-00) !important;
+    --color-gray-950: var(--p-00) !important;
+    --color-brand-050: var(--p-07) !important;
+    --color-brand-100: var(--p-07) !important;
+    --color-brand-200: color-mix(in srgb, var(--p-0D), white 25%) !important;
+    --color-brand-300: var(--p-0D) !important;
+    --color-brand-400: var(--p-0D) !important;
+    --color-brand-500: var(--p-0D) !important;
+    --color-brand-600: var(--p-0D) !important;
+    --color-brand-700: var(--p-02) !important;
+    --color-brand-800: var(--p-02) !important;
+    --color-brand-900: var(--p-02) !important;
+    --color-brand-950: var(--p-01) !important;
+    /* The older names, still in use in places. */
+    --color-background: var(--t-01) !important;
+    --color-background-alt: var(--t-00) !important;
+    --color-background-alt2: var(--t-01) !important;
+    --color-background-alt3: var(--t-02) !important;
+    --color-background-alt4: var(--t-00) !important;
+    --color-primary-100: var(--t-02) !important;
+    --color-primary-300: var(--t-0D) !important;
+    --color-primary-600: var(--t-0D) !important;
+    --color-primary-700: var(--t-0D) !important;
+    --color-secondary-100: var(--t-01) !important;
+    --color-secondary-300: var(--t-02) !important;
+    --color-secondary-500: var(--t-03) !important;
+    --color-secondary-600: var(--t-04) !important;
+    --color-secondary-700: var(--t-04) !important;
+    --color-text-main: var(--t-06) !important;
+    --color-text-muted: var(--t-04) !important;
+    --color-text-contrast: var(--t-00) !important;
+    --color-hover-default: rgba(255, 255, 255, 0.06) !important;
+    --tw-ring-offset-color: var(--p-00) !important;
+    --hover: rgba(255, 255, 255, 0.06);
+    --fill: rgba(255, 255, 255, 0.08);
+  }
+
+  /* ---- Header: the title, a plus and the account ---- */
+  popup-header header { border: 0 !important; padding: 14px 10px 6px 18px !important; }
+  popup-header h1 { font-weight: 700 !important; }
+  /* Nothing to open in another window: the panel is always one click away. */
+  popup-header app-pop-out { display: none !important; }
+  app-new-item-dropdown > button {
+    background: transparent !important;
+    border-color: transparent !important;
+    color: var(--p-05) !important;
+    inline-size: 36px !important;
+    padding: 0 !important;
+    font-size: 0 !important;
+    & bit-icon, & i { font-size: 18px !important; margin: 0 !important; }
+    &:hover { background: var(--hover) !important; }
+  }
+  bit-avatar { --avatar-bg: var(--p-02) !important; --avatar-bg-hover: var(--p-02) !important; }
+
+  /* ---- Search and filters ---- */
+  bit-search form {
+    background: var(--fill) !important;
+    border-color: transparent !important;
+    box-shadow: none !important;
+    outline: 0 !important;
+    border-radius: 10px !important;
+  }
+  app-vault-header button, bit-chip-filter { background: transparent !important; border-color: transparent !important; }
+  app-vault-header button { color: var(--p-04) !important; }
+  app-vault-header button:hover, bit-chip-filter:hover { background: var(--hover) !important; }
+  bit-chip-filter { border-radius: 8px !important; color: var(--p-04) !important; }
+
+  /* ---- Lists: rows on the background, no boxes ---- */
+  bit-item {
+    background: transparent !important;
+    border: 0 !important;
+    box-shadow: none !important;
+    border-radius: 10px !important;
+    margin-block: 0 !important;
+    &:hover, &:focus-within { background: var(--hover) !important; }
+    /* The actions step back until the row is pointed at. */
+    & button[bitIconButton] { opacity: 0.45; }
+    &:is(:hover, :focus-within) button[bitIconButton] { opacity: 1; }
+  }
+  bit-section-header h2 { color: var(--p-04) !important; font-size: 13px !important; font-weight: 600 !important; }
+  bit-section > section > button:has(bit-section-header) { border-color: transparent !important; background: transparent !important; }
+  bit-card, bit-callout aside { background: var(--p-01) !important; border-color: transparent !important; box-shadow: none !important; }
+
+  bit-callout aside { color: var(--p-05) !important; & * { color: inherit !important; } }
+
+  /* ---- Fields, switches and menus ---- */
+  [bitfieldcontainer] {
+    background: var(--fill) !important;
+    border-color: transparent !important;
+    border-radius: 10px !important;
+    &:focus-within { border-color: var(--p-0D) !important; }
+  }
+  bit-toggle-group { background: var(--fill) !important; border-color: transparent !important; border-radius: 12px !important; }
+  bit-toggle-group::after { background: rgba(255, 255, 255, 0.14) !important; border-radius: 9px !important; }
+  bit-toggle-group bit-toggle * { color: var(--p-05) !important; }
+  bit-toggle::after { opacity: 0 !important; }
+  [role="menu"] [role="menuitem"]:is(:hover, :focus-visible) { background: var(--hover) !important; box-shadow: none !important; outline: 0 !important; }
+  popup-footer footer { border: 0 !important; }
+
+  /* The explanation next to "Autofill suggestions". */
+  app-simplified-autofill-info { display: none !important; }
+
+  /* ---- Tabs at the bottom ---- */
+  popup-tab-navigation footer { border: 0 !important; }
+  popup-tab-navigation footer svg { inline-size: 20px !important; block-size: 20px !important; }
+  popup-tab-navigation footer button {
+    font-size: 12px !important;
+    font-weight: 500 !important;
+    border-radius: 10px !important;
+    &:not([aria-current="page"], :hover) { opacity: 0.6; }
+    &:hover { background: var(--hover) !important; }
+  }
+
+  /* ---- Signing in and unlocking, without the drawings ---- */
+  auth-anon-layout :is(bit-landing-content, bit-landing-layout) bit-svg { display: none !important; }
+  popup-header bit-svg svg { block-size: 20px !important; inline-size: auto !important; }
+}
