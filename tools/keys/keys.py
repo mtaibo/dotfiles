@@ -1,12 +1,15 @@
 """keys: finds, copies, creates and edits the passwords in Bitwarden, from the terminal."""
 
 import base64
+import fcntl
 import hashlib
+import http.client
 import json
 import os
 import re
 import secrets
 import shutil
+import socket
 import string
 import subprocess
 import sys
@@ -14,15 +17,18 @@ import termios
 import time
 import unicodedata
 from dataclasses import dataclass, field
+from datetime import datetime
+from pathlib import Path
 from typing import Any
 
 from cli import accent, bold, dim, green, warn
 from tui import Line, Message, Terminal, card, fit, paint, width
 
-RBW, PINENTRY = "@rbw@", "@pinentry@"
+BW = "@bw@"
 MAC = sys.platform == "darwin"
 CLEAR_AFTER = 30  # seconds a secret stays in the clipboard
-LOCK_AFTER = 900  # seconds without use until rbw forgets the master password
+LOCK_AFTER = 900  # seconds without use until the vault closes
+SYNC_AFTER = 600  # seconds until the changes from other devices are looked for again
 SYMBOLS = "!@#$%&*-_=+?"
 LOGIN, NOTE, CARD, IDENTITY = 1, 2, 3, 4
 KINDS = {LOGIN: "", NOTE: "nota", CARD: "tarjeta", IDENTITY: "identidad", 5: "clave SSH"}
@@ -46,6 +52,10 @@ class WrongFolder(Trouble):
     """The folder written in the form doesn't exist."""
 
 
+class NoAccount(Exception):
+    """Nobody has signed in on this computer."""
+
+
 class Locked(Exception):
     """The vault has to be opened first."""
 
@@ -64,105 +74,185 @@ class Entry:
     folder: str = ""
     favorite: bool = False
     has_code: bool = False
+    period: int = 30
     reprompt: bool = False
 
 
-class Vault:
-    def call(self, *args: str, given: str | None = None, check: bool = True) -> str:
-        """Runs rbw. Secrets go in through stdin, never as arguments, which other programs can see."""
-        try:
-            res = subprocess.run([RBW, *args], input=given or "", capture_output=True, text=True, timeout=60)
-        except (OSError, subprocess.TimeoutExpired) as e:
-            raise Trouble("Bitwarden no responde") from e
-        if check and res.returncode:
-            text = res.stderr.strip().splitlines()
-            raise Trouble(text[-1] if text else "rbw ha fallado")
-        return res.stdout
+class Connection(http.client.HTTPConnection):
+    """HTTP over a socket file, which only this user can open: no port for others to knock on."""
 
-    def opened(self, *args: str, given: str | None = None) -> str:
-        """Same, for what needs the vault open: rbw would ask for the password over the menu."""
-        if self.status() != "unlocked":
-            raise Locked
-        return self.call(*args, given=given)
+    def __init__(self, path: Path) -> None:
+        # The host is only the name bw expects; nothing goes out to the network.
+        super().__init__("localhost", 8087, timeout=60)
+        self.path = path
+
+    def connect(self) -> None:
+        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.sock.settimeout(self.timeout)
+        self.sock.connect(str(self.path))
+
+
+class Vault:
+    """Bitwarden, through `bw serve`: its own program, waiting in the background."""
+
+    folder = Path.home() / ".cache/keys"
+    door = folder / "bw.sock"
+    used = folder / "used"  # touched with every use; without it, the program stops
+
+    def call(self, method: str, path: str, body: Any = None, use: bool = True) -> Any:
+        if use and self.used.exists():
+            self.used.touch()
+        try:
+            return self.send(method, path, body)
+        except (FileNotFoundError, ConnectionRefusedError):
+            self.start()
+            return self.send(method, path, body)
+
+    def send(self, method: str, path: str, body: Any) -> Any:
+        link = Connection(self.door)
+        try:
+            link.request(method, path, None if body is None else json.dumps(body), {"Content-Type": "application/json"})
+            answer = json.loads(link.getresponse().read())
+        except (FileNotFoundError, ConnectionRefusedError):
+            raise
+        except (OSError, http.client.HTTPException, ValueError) as e:
+            raise Trouble("Bitwarden no responde") from e
+        finally:
+            link.close()
+        if not answer.get("success"):
+            text = answer.get("message") or "Bitwarden ha fallado"
+            if "locked" in text.lower():
+                raise Locked
+            if "fetch" in text.lower():
+                text = "No hay conexión con Bitwarden"
+            raise Trouble(text)
+        return answer.get("data")
+
+    def start(self) -> None:
+        # Without an account, `bw serve` doesn't even start.
+        res = subprocess.run([BW, "status"], env=self.env(), stdin=subprocess.DEVNULL, capture_output=True, text=True)
+        if '"unauthenticated"' in res.stdout:
+            raise NoAccount
+        self.folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+        self.folder.chmod(0o700)
+        self.used.touch()
+        subprocess.Popen(
+            [sys.argv[0], "--serve"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True,
+        )
+        for _ in range(150):
+            time.sleep(0.1)
+            try:
+                self.send("GET", "/status", None)
+                return
+            except (FileNotFoundError, ConnectionRefusedError):
+                pass
+        raise Trouble("El programa de Bitwarden no arranca")
+
+    def serve(self) -> int:
+        """The background process: bw, until nobody uses it for a while. The vault is only open in its memory."""
+        os.umask(0o077)
+        with open(self.folder / "lock", "w") as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError:
+                return 0  # there's one already
+            self.door.unlink(missing_ok=True)
+            child = subprocess.Popen([BW, "serve", "--hostname", f"unix://{self.door}"], env=self.env())
+            try:
+                while child.poll() is None and self.used.exists() and time.time() - self.used.stat().st_mtime < LOCK_AFTER:
+                    time.sleep(1)
+            finally:
+                child.terminate()
+                child.wait()
+                self.door.unlink(missing_ok=True)
+        return 0
+
+    def stop(self) -> None:
+        self.used.unlink(missing_ok=True)
+        for _ in range(100):
+            if not self.door.exists():
+                return
+            time.sleep(0.1)
+
+    def env(self) -> dict[str, str]:
+        return {k: v for k, v in os.environ.items() if k != "BW_SESSION"}
 
     def info(self) -> dict[str, Any]:
-        return json.loads(self.call("status", "--json"))
+        return self.call("GET", "/status")["template"]
 
     def status(self) -> str:
         return self.info()["status"]
 
-    def email(self) -> str:
-        return self.info().get("userEmail") or ""
-
-    def set_account(self, email: str, server: str) -> None:
-        self.call("config", "set", "email", email)
-        if server:
-            self.call("config", "set", "base_url", server)
-        else:
-            self.call("config", "unset", "base_url", check=False)
-        self.call("config", "set", "lock_timeout", str(LOCK_AFTER))
-        if MAC:
-            self.call("config", "set", "touch_id_unlock", "true", check=False)
-
-    def set_pinentry(self) -> None:
-        # Its path changes with every update of the system.
-        if json.loads(self.call("config", "show")).get("pinentry") != PINENTRY:
-            self.call("config", "set", "pinentry", PINENTRY)
+    def sign_in(self, server: str) -> bool:
+        """bw asks for the email, the password and the codes itself, in the terminal."""
+        self.stop()
+        subprocess.run([BW, "logout"], env=self.env(), capture_output=True)
+        res = subprocess.run([BW, "config", "server", server], env=self.env(), capture_output=True, text=True)
+        if res.returncode:
+            raise Trouble(res.stderr.strip() or "No se puede elegir ese servidor")
+        # What it prints when done is a key to the vault: nobody needs it.
+        return subprocess.run([BW, "login", "--raw"], env=self.env(), stdout=subprocess.DEVNULL).returncode == 0
 
     def unlock(self, password: str) -> bool:
-        res = subprocess.run([RBW, "unlock", "--password-stdin"], input=password, capture_output=True, text=True)
-        if res.returncode and "incorrect" not in res.stderr:
-            raise Trouble((res.stderr.strip().splitlines() or ["No se puede abrir la bóveda"])[-1])
-        return res.returncode == 0
-
-    def unlock_touch(self) -> bool:
-        return subprocess.run([RBW, "unlock", "--touch-id"], stdin=subprocess.DEVNULL, capture_output=True).returncode == 0
-
-    def confirm(self, entry: Entry, password: str) -> bool:
-        res = subprocess.run([RBW, "item", "unlock", "--password-stdin", entry.id], input=password, capture_output=True, text=True)
-        return res.returncode == 0
+        try:
+            self.call("POST", "/unlock", {"password": password})
+        except Trouble as e:
+            if "decryption" in str(e) or "nvalid master password" in str(e):
+                return False
+            raise
+        return True
 
     def lock(self) -> None:
-        self.call("lock")
+        self.call("POST", "/lock")
 
     def sync(self) -> None:
-        self.opened("sync")
+        self.call("POST", "/sync")
+
+    def refresh(self) -> None:
+        """Brings the changes from other devices, if it's been a while. Without network, the copy here is used."""
+        last = self.info().get("lastSync")
+        if not last or time.time() - datetime.fromisoformat(last).timestamp() > SYNC_AFTER:
+            try:
+                self.sync()
+            except Trouble:
+                pass
 
     def folders(self) -> dict[str, str]:
-        return {f["id"]: f["name"] for f in json.loads(self.opened("folder", "list")) if f.get("id")}
+        return {f["id"]: f["name"] for f in self.call("GET", "/list/object/folders")["data"] if f.get("id")}
 
     def entries(self) -> list[Entry]:
         folders = self.folders()
         found = []
-        for item in json.loads(self.opened("item", "list")):
+        for item in self.call("GET", "/list/object/items")["data"]:
             login = item.get("login") or {}
+            period = re.search(r"[?&]period=([1-9]\d*)", login.get("totp") or "")
             found.append(Entry(
                 item["id"], item.get("name") or "(sin nombre)", item["type"], login.get("username") or "",
                 [u["uri"] for u in login.get("uris") or [] if u.get("uri")],
                 folders.get(item.get("folderId") or "", ""), bool(item.get("favorite")),
-                bool(login.get("hasTotp")), bool(item.get("reprompt")),
+                bool(login.get("totp")), int(period[1]) if period else 30, bool(item.get("reprompt")),
             ))
         return sorted(found, key=lambda e: (not e.favorite, plain(e.name)))
 
     def item(self, entry: Entry) -> dict[str, Any]:
-        return json.loads(self.opened("item", "get", entry.id))
+        return self.call("GET", f"/object/item/{entry.id}")
 
-    def code(self, entry: Entry) -> tuple[str, float]:
+    def code(self, entry: Entry, use: bool = True) -> tuple[str, float]:
         """The current two-step code and when it stops working."""
-        data = json.loads(self.opened("item", "code", entry.id))
-        return data["code"], float(data["expiresAt"])
+        until = (time.time() // entry.period + 1) * entry.period
+        return self.call("GET", f"/object/totp/{entry.id}", use=use)["data"], until
 
     def create(self, item: dict[str, Any]) -> None:
-        self.opened("item", "create", given=json.dumps(item))
+        self.call("POST", "/object/item", item)
 
     def replace(self, entry_id: str, item: dict[str, Any]) -> None:
-        self.opened("item", "edit", entry_id, given=json.dumps(item))
+        self.call("PUT", f"/object/item/{entry_id}", item)
 
     def favorite(self, entry: Entry) -> None:
-        self.opened("item", "favorite", entry.id, "false" if entry.favorite else "true")
+        self.replace(entry.id, {**self.item(entry), "favorite": not entry.favorite})
 
     def trash(self, entry: Entry) -> None:
-        self.opened("item", "delete", entry.id)
+        self.call("DELETE", f"/object/item/{entry.id}")
 
 
 # Small pieces
@@ -369,18 +459,12 @@ def open_vault(term: Screen, vault: Vault) -> bool:
     info = vault.info()
     if info["status"] == "unlocked":
         return True
-    if info["status"] != "locked":
-        raise Trouble("No hay ninguna cuenta puesta: ejecuta «keys cuenta»")
-    if info.get("touchId") and not os.environ.get("SSH_CONNECTION"):
-        term.draw([("KEYS", "title"), ("", ""), ("Pon el dedo en Touch ID", "36")])
-        if vault.unlock_touch():
-            return True
     return ask_password(term, "Contraseña maestra", info.get("userEmail") or "", vault.unlock)
 
 
 def allowed(term: Screen, vault: Vault, entry: Entry) -> bool:
     """Some entries ask for the master password every time."""
-    return not entry.reprompt or ask_password(term, "Contraseña maestra", "la pide esta entrada", lambda text: vault.confirm(entry, text))
+    return not entry.reprompt or ask_password(term, "Contraseña maestra", "la pide esta entrada", vault.unlock)
 
 
 @dataclass
@@ -578,11 +662,11 @@ def entry_screen(term: Screen, vault: Vault, entry: Entry, message: Message) -> 
     if not allowed(term, vault, entry):
         return False
     item, shown, sure = vault.item(entry), False, False
-    code, until = "", 0.0
+    code, until, last = "", 0.0, time.time()
     while True:
         w = size()[0]
         if entry.has_code and time.time() >= until:
-            code, until = vault.code(entry)
+            code, until = vault.code(entry, use=False)
         body = [""]
         for label, value, hidden in details(item):
             text = "••••••••••" if hidden and not shown else value
@@ -603,8 +687,10 @@ def entry_screen(term: Screen, vault: Vault, entry: Entry, message: Message) -> 
         term.draw([*[(row, "raw") for row in card(fit(entry.name, min(width(entry.name), w - 30)), note, body, w)], ("", ""), *options(keys, w), ("", ""), said])
         key = term.press()
         if not key:
+            if time.time() - last > LOCK_AFTER:
+                return False  # forgotten open, with a password in sight
             continue
-        was_sure, sure = sure, False
+        was_sure, sure, last = sure, False, time.time()
         try:
             if key in (ESC, LEFT, CTRL_C, "q"):
                 return False
@@ -670,6 +756,8 @@ def menu(query: str = "", new: bool = False) -> int:
     with Screen() as term:
         if not open_vault(term, vault):
             return 0
+        term.draw([("Abriendo…", "36")])
+        vault.refresh()
         if new:
             message.say(write_entry(term, vault, None))
         entries, at = vault.entries(), 0
@@ -749,35 +837,17 @@ def account(vault: Vault) -> int:
     if not sys.stdin.isatty():
         problem("Hay que hacerlo en una terminal")
         return 1
-    current = vault.email()
-    email = input(f"  Correo{f' [{current}]' if current else ''}: ").strip() or current
-    if "@" not in email:
-        problem("Eso no es un correo")
-        return 1
-    print(f"\n  {dim('Dónde está la cuenta: lo dice la web de Bitwarden al entrar.')}")
+    print(f"  {dim('Dónde está la cuenta: lo dice la web de Bitwarden al entrar.')}")
     where = input(f"  {accent('1')} bitwarden.com   {accent('2')} bitwarden.eu   [1]: ").strip() or "1"
-    server = {"1": "", "2": "https://api.bitwarden.eu"}.get(where, where if where.startswith("https://") else None)
-    if server is None:
+    server = {"1": "https://vault.bitwarden.com", "2": "https://vault.bitwarden.eu"}.get(where, where)
+    if not server.startswith("https://"):
         problem("Escribe 1 o 2")
         return 1
-    if current and vault.status() != "unauthenticated":
-        # The copy of the previous account doesn't open with this one.
-        vault.call("lock", check=False)
-        if (email, server) != (current, vault.info().get("serverUrl")):
-            vault.call("purge", check=False)
-    vault.set_account(email, server)
-    vault.set_pinentry()
-    vault.call("stop-agent", check=False)
-    print(f"\n  {dim('Ahora rbw te pide la contraseña maestra y, si lo tienes, el código 2FA.')}")
-    env = {**os.environ, "GPG_TTY": os.ttyname(0)}
-    if subprocess.run([RBW, "login"], env=env).returncode:
+    print(f"\n  {dim('Ahora el programa de Bitwarden te pide el correo, la contraseña maestra y el código, si toca.')}\n")
+    if not vault.sign_in(server):
         print()
-        problem("No se ha podido entrar. Si la contraseña está bien, Bitwarden puede pedir antes la clave de API:")
-        print(f"    1. En la web: {bold('Ajustes → Seguridad → Claves → Ver clave de API')}")
-        print(f"    2. Aquí: {bold('rbw register')}, y pega los dos datos")
-        print(f"    3. Otra vez: {bold('keys cuenta')}\n")
+        problem(f"No se ha podido entrar. Para repetirlo: {bold('keys cuenta')}\n")
         return 1
-    subprocess.run([RBW, "sync"], env=env)
     print()
     ok(f"Lista. {bold('keys')} abre el menú\n")
     return 0
@@ -797,6 +867,7 @@ def quick(name: str, part: str) -> int:
     vault = Vault()
     if not unlock_here(vault):
         return 1
+    vault.refresh()
     found = matching(vault.entries(), name)
     exact = [e for e in found if plain(e.name) == plain(name)]
     chosen = exact if len(exact) == 1 else found
@@ -813,6 +884,8 @@ def quick(name: str, part: str) -> int:
 def main(argv: list[str]) -> int:
     if argv == ["--clear"]:
         return clear_later()
+    if argv == ["--serve"]:
+        return Vault().serve()
     if argv and argv[0] in ("-h", "--help", "help"):
         print(USAGE)
         return 0
@@ -826,9 +899,10 @@ def main(argv: list[str]) -> int:
         return 0
     if word == "cuenta" and len(argv) == 1:
         return account(vault)
-    if not vault.email() or vault.status() == "unauthenticated":
+    try:
+        vault.status()
+    except NoAccount:
         return account(vault)
-    vault.set_pinentry()
     if word == "bloquear" and len(argv) == 1:
         vault.lock()
         ok("Bóveda cerrada")
@@ -851,6 +925,9 @@ def main(argv: list[str]) -> int:
 if __name__ == "__main__":
     try:
         sys.exit(main(sys.argv[1:]))
+    except NoAccount:
+        problem("No hay ninguna cuenta puesta: ejecuta «keys cuenta»")
+        sys.exit(1)
     except (Trouble, Locked) as e:
         problem(str(e) or "La bóveda se ha cerrado")
         sys.exit(1)
