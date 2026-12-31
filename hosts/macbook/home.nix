@@ -1,6 +1,7 @@
 { lib, pkgs, ... }: {
   imports = [
     ../../modules/home
+    ../../modules/home/browsers/password-managers.nix
     ../../modules/home/dev.nix
     ../../modules/home/blender.nix
     ../../tools/desktop

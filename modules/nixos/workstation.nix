@@ -74,7 +74,7 @@ in {
   # TPCloud and games; university dev toolchains and full Neovim IDE are for
   # migueltaibo only.
   home-manager.users = {
-    migueltaibo.imports = [ ../home ../home/dev.nix ../home/desktop ];
+    migueltaibo.imports = [ ../home ../home/dev.nix ../home/desktop ../home/browsers/password-managers.nix ];
     pablotaibo = {
       imports = [ ../home ../home/desktop ];
       dotfiles.nvim.ide = false;
@@ -96,6 +96,13 @@ in {
       user.email = "dev@migueltaibo.com";
       init.defaultBranch = "main";
     };
+  };
+
+  # 1Password's app and `op`; system authentication (polkit) only for Miguel.
+  programs._1password.enable = true;
+  programs._1password-gui = {
+    enable = true;
+    polkitPolicyOwners = [ "migueltaibo" ];
   };
 
   virtualisation.docker.enable = true;

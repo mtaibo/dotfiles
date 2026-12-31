@@ -62,6 +62,10 @@ in {
     (pkgs.callPackage ../../tools/gta6/package.nix { })
   ];
 
+  # 1Password's app (it only works from /Applications) and `op`.
+  programs._1password.enable = true;
+  programs._1password-gui.enable = true;
+
   environment.variables.ANDROID_HOME = "${androidSdk}/libexec/android-sdk";
 
   # Rosetta, for Intel-only toolchains (Arduino, etc.).
