@@ -2,6 +2,7 @@
   imports = [
     ../../modules/home
     ../../modules/home/browsers/password-managers.nix
+    ../../tools/keys
     ../../modules/home/dev.nix
     ../../modules/home/blender.nix
     ../../modules/home/thunderbird.nix
