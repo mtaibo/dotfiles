@@ -30,6 +30,7 @@ in {
     ../../modules/darwin/batt.nix
     ../../modules/darwin/lid-closed.nix
     ../../modules/darwin/nix-cleanup.nix
+    ../../modules/darwin/onepassword.nix
   ];
 
   nixpkgs.hostPlatform = "aarch64-darwin";
@@ -61,10 +62,6 @@ in {
     # GTA VI viewer: hours, sessions and backups from Store; plays through Moonlight.
     (pkgs.callPackage ../../tools/gta6/package.nix { })
   ];
-
-  # 1Password's app (it only works from /Applications) and `op`.
-  programs._1password.enable = true;
-  programs._1password-gui.enable = true;
 
   environment.variables.ANDROID_HOME = "${androidSdk}/libexec/android-sdk";
 
