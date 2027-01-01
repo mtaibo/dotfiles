@@ -28,7 +28,7 @@ FLAKE_ATTR = "@flakeAttr@"
 STATE_DIR = Path(os.environ.get("XDG_STATE_HOME", os.path.expanduser("~/.local/state"))) / "dotfiles"
 LAST_UPDATE_FILE = STATE_DIR / "last-update"
 HISTORY_FILE = STATE_DIR / "timings.json"
-LOG_FILE = Path("/tmp/dotfiles-update.log")
+LOG_FILE = STATE_DIR / "update.log"
 
 BAR_WIDTH = 22
 
@@ -819,11 +819,11 @@ def cmd_update(pull: bool, aside: bool, verbose: bool, sure: bool = False) -> in
     finally:
         keepalive_stop.set()
 
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
     LOG_FILE.write_text("".join(captured), encoding="utf-8")
 
     if rc == 0:
         bar.finish(True, "Built and activated")
-        STATE_DIR.mkdir(parents=True, exist_ok=True)
         LAST_UPDATE_FILE.write_text(str(int(time.time())), encoding="utf-8")
         save_timings(bar.measured_timings())
 
