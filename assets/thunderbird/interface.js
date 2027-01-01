@@ -15,10 +15,16 @@
       if (!page || !/^(imap|mailbox|ews|file)/.test(browser.currentURI?.scheme ?? "")) {
         return;
       }
-      browser.fullZoom = 1;
-      const ratio = page.clientWidth / page.scrollWidth;
-      if (ratio > 0 && ratio < 1) {
-        browser.fullZoom = Math.max(MIN_ZOOM, ratio);
+      // The zoom gets rounded, which can leave a few pixels to scroll: it is
+      // measured again until the message fits.
+      let zoom = 1;
+      for (let tries = 0; tries < 6; tries++) {
+        browser.fullZoom = zoom;
+        const ratio = page.clientWidth / page.scrollWidth;
+        if (!(ratio > 0 && ratio < 1) || zoom === MIN_ZOOM) {
+          break;
+        }
+        zoom = Math.max(MIN_ZOOM, Math.min(zoom * ratio, zoom - 0.005));
       }
     };
     // Capturing: the load of the message, and of each of its images.
