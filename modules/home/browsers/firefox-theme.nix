@@ -191,6 +191,12 @@ in {
           #LeftColumn { --left-column-glass-tint: 25% !important; }
         }
       }
+      /* TPCloud draws its own glass once told that the tab is see-through. What
+         isn't one of its pages (a file opened in a tab) keeps a solid background. */
+      @-moz-document url-prefix("https://cloud.migueltaibo.com/"), url-prefix("https://cloud.migueltaibo.com:8444/") {
+        :root { --see-through: 1 !important; }
+        :root:not(.see-through) { background-color: Canvas; }
+      }
     '');
   };
 }

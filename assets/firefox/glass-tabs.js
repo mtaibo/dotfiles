@@ -1,4 +1,4 @@
-// Only blank tabs, Firefox's settings, Telegram and Bitwarden are glass.
+// Only blank tabs, Firefox's settings, Telegram, TPCloud and Bitwarden are glass.
 // browser.tabs.allow_transparent_browser makes every tab see-through, so sites
 // that count on the browser's default background (App Store Connect) end up
 // with dark text over the wallpaper. This autoconfig script (loaded from
@@ -8,7 +8,14 @@
 // everywhere else, where Firefox then paints its usual white, or dark if the
 // site supports it.
 (() => {
-  const GLASS_SITES = ["https://web.telegram.org/a/", "about:preferences", "about:addons", "about:config"];
+  const GLASS_SITES = [
+    "https://web.telegram.org/a/",
+    "https://cloud.migueltaibo.com/",
+    "https://cloud.migueltaibo.com:8444/", // TPDot
+    "about:preferences",
+    "about:addons",
+    "about:config",
+  ];
 
   const BITWARDEN = "{446900e4-71c2-419f-a6a7-df9c091e268b}";
   const { WebExtensionPolicy } = Cu.getGlobalForObject(Services);
