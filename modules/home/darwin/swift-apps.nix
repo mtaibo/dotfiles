@@ -4,6 +4,9 @@
 # - NoiseToggle: F5 toggles AirPods Noise Cancellation / Transparency.
 # - MiddleClick: a three-finger tap in Firefox is a middle click (closes tabs).
 # - ScreenOff:   ⌃⌥⌘B blacks out the screen and blocks input until Touch ID.
+# - CRC:         shows the notifications of `crc watch` (tools/crc) under its own
+#   icon. It has no agent: crc runs it each time. The icon is compiled as
+#   app-icons.nix explains.
 { config, lib, ... }:
 let
   apps = [
@@ -22,16 +25,23 @@ let
       agent = "screen-off";
       src = ../../../assets/macos/screen-off/main.swift;
     }
+    {
+      name = "CRC";
+      src = ../../../assets/macos/crc-notifier/main.swift;
+      icon = ../../../assets/macos/icons/crc/Assets.car;
+    }
   ];
 
-  mkApp = { name, agent, src }:
+  mkApp = { name, src, agent ? null, icon ? null }:
     let
       app = "${config.home.homeDirectory}/Applications/${name}.app";
       bundleId = "com.migueltaibo.${name}";
+      # What it was built from: it is only built again when this changes.
+      source = "${src}" + lib.optionalString (icon != null) " ${icon}";
     in {
       activation = lib.nameValuePair "build${name}" (
         lib.hm.dag.entryBetween [ "setupLaunchAgents" ] [ "writeBoundary" ] ''
-          if [ "$(cat "${app}/Contents/Resources/source" 2>/dev/null)" != "${src}" ]; then
+          if [ "$(cat "${app}/Contents/Resources/source" 2>/dev/null)" != "${source}" ]; then
             if [ -n "''${DRY_RUN:-}" ]; then
               echo "would build ${name}" >&2
             else
@@ -47,15 +57,18 @@ let
             <key>CFBundleExecutable</key><string>${name}</string>
             <key>CFBundlePackageType</key><string>APPL</string>
             <key>LSUIElement</key><true/>
+            ${lib.optionalString (icon != null) "<key>CFBundleIconName</key><string>AppIcon</string>"}
           </dict></plist>
           PLIST
+              ${lib.optionalString (icon != null) ''cp ${icon} "$tmp/${name}.app/Contents/Resources/Assets.car"''}
               if /usr/bin/swiftc -O -o "$tmp/${name}.app/Contents/MacOS/${name}" ${src} \
-                && echo "${src}" > "$tmp/${name}.app/Contents/Resources/source" \
+                && echo "${source}" > "$tmp/${name}.app/Contents/Resources/source" \
                 && /usr/bin/codesign --force --sign - --identifier ${bundleId} "$tmp/${name}.app"; then
                 mkdir -p "$(dirname "${app}")"
                 rm -rf "${app}"
                 mv "$tmp/${name}.app" "${app}"
-                /bin/launchctl kickstart -k "gui/$(id -u)/org.nix-community.home.${agent}" 2>/dev/null || true
+                ${lib.optionalString (agent != null)
+                  ''/bin/launchctl kickstart -k "gui/$(id -u)/org.nix-community.home.${agent}" 2>/dev/null || true''}
               else
                 echo "warning: ${name} could not be built" >&2
               fi
@@ -65,7 +78,7 @@ let
         ''
       );
 
-      launchd = lib.nameValuePair agent {
+      launchd = lib.optional (agent != null) (lib.nameValuePair agent {
         enable = true;
         config = {
           ProgramArguments = [ "${app}/Contents/MacOS/${name}" ];
@@ -73,11 +86,11 @@ let
           KeepAlive = true;
           ProcessType = "Interactive";
         };
-      };
+      });
     };
 
   built = map mkApp apps;
 in {
   home.activation = builtins.listToAttrs (map (a: a.activation) built);
-  launchd.agents = builtins.listToAttrs (map (a: a.launchd) built);
+  launchd.agents = builtins.listToAttrs (lib.concatMap (a: a.launchd) built);
 }

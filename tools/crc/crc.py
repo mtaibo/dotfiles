@@ -706,17 +706,26 @@ def enter(s: Session) -> tuple[bool, str]:
 
 # ── On its own: `crc watch` ──────────────────────────────────────────────────
 
-# The lid mode's state, kept by `mac` (tools/mac/mac.py).
+# The lid mode's state, kept by `mac` (tools/mac/mac.py), and what its guard last stopped it for.
 MAC_STATE = Path.home() / ".local" / "state" / "mac" / "awake"
+MAC_REPORT = Path("/var/run/mac-guard.json")
+# Shows the notifications with an icon of their own (modules/home/darwin/swift-apps.nix).
+NOTIFIER = Path.home() / "Applications" / "CRC.app" / "Contents" / "MacOS" / "CRC"
 # Idle for this long, the Mac may sleep again: time to answer from the phone between two tasks.
 GRACE = 10 * 60
+# The mode lasts 8 h: asked for again this often while there's work.
+RENEW = 30 * 60
+# Just started, the guard may not be running yet: it only counts as a failure after these many.
+FAILURES = 4
+# Longer than the guard takes to stop the mode for heat.
+SETTLE = 180
 
 
 def watch() -> int:
     """Runs on every computer (systemd, launchd): picks up what's left with /bg once it isn't working,
     and on the Mac keeps the lid mode on while any session works, and off again when they're done."""
     tried: set[str] = set()
-    worked, renewed = time.time(), 0.0
+    lid = Lid() if IS_MAC else None
     while True:
         found = sessions()
         if found is not None:
@@ -729,50 +738,100 @@ def watch() -> int:
                     tried.add(s.ref)
                 if name or said:
                     print(said or f"{s.name}: pasada a tmux", flush=True)
-            if IS_MAC:
-                worked, renewed = mind_the_lid(found, worked, renewed)
+            if lid:
+                lid.follow(found)
         time.sleep(15)
 
 
-def notify(title: str, text: str, sound: str = "") -> None:
-    """A macOS notification: the way to know, after /bg, that the lid can be closed."""
-    quote = lambda t: '"' + t.replace("\\", "\\\\").replace('"', '\\"') + '"'  # noqa: E731
-    script = f"display notification {quote(text)} with title {quote(title)}" + (f" sound name {quote(sound)}" if sound else "")
-    run(["osascript", "-e", script], 10)
-
-
-def mind_the_lid(found: list[Session], worked: float, renewed: float) -> tuple[float, float]:
-    """Returns when a session last worked, and when the mode was last asked for (0 while it's off)."""
-    now = time.time()
-    working = [s for s in found if s.busy]
-    if working:
-        # The mode lasts 8 h: asked for again every half hour while there's work.
-        if now - renewed > 1800:
-            code, _, err = run(["mac", "crc", "on"], 30)
-            if code == 0:
-                print("Mac despierto: hay sesiones trabajando", flush=True)
-                if not renewed:
-                    count = f"{len(working)} sesiones trabajando" if len(working) > 1 else f"{working[0].name} está trabajando"
-                    notify("Ya puedes cerrar la tapa", f"{count}: el Mac sigue despierto hasta que acaben", "Glass")
-            else:
-                why = last_line(err) or "mac ha fallado"
-                print(f"mac crc on: {why}", flush=True)
-                if not renewed:
-                    notify("No cierres la tapa", why, "Basso")
-            renewed = now
-        return now, renewed
+def notify(title: str, text: str, sound: bool = True) -> None:
+    """A macOS notification, which takes the place of the last one. It isn't waited for: the first time,
+    macOS asks whether to allow them."""
     try:
-        by = json.loads(MAC_STATE.read_text()).get("by")
-    except (OSError, ValueError, AttributeError):
-        by = None
-    # Only what crc turned on: what Miguel asks for by hand stays his.
-    if by == "crc" and now - worked > GRACE:
-        run(["mac", "crc", "off"], 30)
-        print("Mac en reposo normal: ninguna sesión trabaja", flush=True)
-        notify("Las sesiones han terminado", "El Mac ya puede dormir")
-    if now - worked > GRACE:
-        renewed = 0.0
-    return worked, renewed
+        subprocess.Popen([NOTIFIER, title, text, *(["sound"] if sound else [])], stdin=subprocess.DEVNULL)
+    except OSError as e:
+        print(f"notificación: {e}", flush=True)
+
+
+def read_json(path: Path) -> dict:
+    try:
+        data = json.loads(path.read_text())
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def lid_mode() -> str:
+    """Who turned the lid mode on ("crc" or "miguel"), "" while it's off."""
+    state = read_json(MAC_STATE)
+    return state.get("by") or "miguel" if state.get("until", 0) > time.time() else ""
+
+
+def since_boot(path: Path) -> bool:
+    m = re.search(r"sec = (\d+)", run(["/usr/sbin/sysctl", "-n", "kern.boottime"])[1])
+    try:
+        return bool(m) and path.stat().st_mtime > int(m.group(1))
+    except OSError:
+        return False
+
+
+class Lid:
+    """Keeps the lid mode on while there's work, and tells each time closing the lid becomes safe or stops being so."""
+
+    def __init__(self) -> None:
+        self.worked = time.time()
+        self.renewed = 0.0  # when the mode was last turned on, 0 while it's off
+        self.failures = 0
+        self.stopped = False  # by the guard
+        # What Miguel was last told. After an update it goes on from where it was.
+        self.told = lid_mode() == "crc" and since_boot(MAC_STATE)
+
+    def follow(self, found: list[Session]) -> None:
+        if any(s.busy for s in found):
+            self.worked = time.time()
+            self.keep_on()
+        elif time.time() - self.worked > GRACE:
+            self.let_go()
+
+    def keep_on(self) -> None:
+        now = time.time()
+        if self.renewed and not lid_mode():
+            report = read_json(MAC_REPORT)
+            if self.told and report.get("reason_at", 0) > self.renewed:
+                # Too hot or low on battery.
+                notify("No cierres la tapa", sentence(report.get("reason", "")))
+                self.stopped = True
+            self.told = False
+        if now - self.renewed > RENEW:
+            code, _, err = run(["mac", "crc", "on"], 30)
+            if code:
+                self.failures += 1
+                why = last_line(err) or "mac ha fallado"
+                if self.failures == FAILURES:
+                    print(f"mac crc on: {why}", flush=True)
+                    notify("No cierres la tapa", sentence(why))
+                    self.told = False
+                return
+            if not self.renewed:
+                print("Mac despierto: hay sesiones trabajando", flush=True)
+            self.renewed, self.failures = now, 0
+        # After the guard stops it, the mode has to last before saying it's safe again.
+        if not self.told and lid_mode() and not (self.stopped and now - self.renewed < SETTLE):
+            notify("Puedes cerrar la tapa", "Claude sigue trabajando")
+            self.told, self.stopped = True, False
+
+    def let_go(self) -> None:
+        # Only what crc turned on: what Miguel asks for by hand stays his.
+        if lid_mode() == "crc":
+            if self.told:
+                # Before: with the lid closed it sleeps right away.
+                notify("Claude ha terminado", "El Mac ya puede dormir", sound=False)
+            run(["mac", "crc", "off"], 30)
+            print("Mac en reposo normal: ninguna sesión trabaja", flush=True)
+        self.renewed, self.failures, self.stopped, self.told = 0.0, 0, False, False
+
+
+def sentence(text: str) -> str:
+    return text[:1].upper() + text[1:]
 
 
 NAME = re.compile(r"[\w][\w .-]{0,59}")
