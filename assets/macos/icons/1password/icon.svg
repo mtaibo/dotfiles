@@ -1,19 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1024" height="1024" viewBox="0 0 1024 1024">
-  <!-- Not its real colours: the Dock blends icons pasted on top of an app with
-       kCAFilterClearIconBlendMode, which reads red as white, blue as lighter
-       glass and green as darker glass. White would come out dark grey. -->
-  <defs>
-    <linearGradient id="white" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f00"/><stop offset="1" stop-color="#e80000"/></linearGradient>
-    <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f00" stop-opacity=".26"/><stop offset=".5" stop-color="#f00" stop-opacity=".05"/><stop offset="1" stop-color="#f00" stop-opacity=".2"/></linearGradient>
-    <path id="square" d="M100.0 381.6 C100.0 248.9, 117.7 207.8, 162.8 162.8 C207.8 117.7, 248.9 100.0, 381.6 100.0 L642.4 100.0 C775.1 100.0, 816.2 117.7, 861.2 162.8 C906.3 207.8, 924.0 248.9, 924.0 381.6 L924.0 642.4 C924.0 775.1, 906.3 816.2, 861.2 861.2 C816.2 906.3, 775.1 924.0, 642.4 924.0 L381.6 924.0 C248.9 924.0, 207.8 906.3, 162.8 861.2 C117.7 816.2, 100.0 775.1, 100.0 642.4 Z"/>
-    <clipPath id="inside"><use xlink:href="#square"/></clipPath>
-    <mask id="glyph" maskUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024"><g transform="translate(222 802) scale(36.2 -36.2)"><path d="m 12 1 l -4.300781 4.300781 c -0.542969 -0.199219 -1.117188 -0.300781 -1.699219 -0.300781 c -2.761719 0 -5 2.238281 -5 5 s 2.238281 5 5 5 s 5 -2.238281 5 -5 c 0 -0.835938 -0.210938 -1.65625 -0.609375 -2.390625 l 0.609375 -0.609375 h 2 v -2 h 2 v -4 z" fill="#fff"/><circle cx="5" cy="11" r="1.15" fill="#000"/></g></mask>
-  </defs>
-  <use xlink:href="#square" fill="none" stroke="#0f0" stroke-opacity=".3" stroke-width="10"/>
-  <g clip-path="url(#inside)">
-    <use xlink:href="#square" fill="#1e00ff" fill-opacity=".6"/>
-    <use xlink:href="#square" fill="none" stroke="url(#rim)" stroke-width="14"/>
-  </g>
-  <!-- The key of Firefox's toolbar, upside down. -->
-  <rect width="1024" height="1024" fill="url(#white)" mask="url(#glyph)"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- Flat on purpose: macOS turns it into glass by itself, with the white left
+       white. With a gradient behind, the glass comes out whitish. The key is the one of Firefox's toolbar, upside down. -->
+  <defs><mask id="g" maskUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024"><g transform="translate(222 802) scale(36.2 -36.2)"><path d="m 12 1 l -4.300781 4.300781 c -0.542969 -0.199219 -1.117188 -0.300781 -1.699219 -0.300781 c -2.761719 0 -5 2.238281 -5 5 s 2.238281 5 5 5 s 5 -2.238281 5 -5 c 0 -0.835938 -0.210938 -1.65625 -0.609375 -2.390625 l 0.609375 -0.609375 h 2 v -2 h 2 v -4 z" fill="#fff"/><circle cx="5" cy="11" r="1.15" fill="#000"/></g></mask></defs>
+  <path d="M100.0 381.6 C100.0 248.9, 117.7 207.8, 162.8 162.8 C207.8 117.7, 248.9 100.0, 381.6 100.0 L642.4 100.0 C775.1 100.0, 816.2 117.7, 861.2 162.8 C906.3 207.8, 924.0 248.9, 924.0 381.6 L924.0 642.4 C924.0 775.1, 906.3 816.2, 861.2 861.2 C816.2 906.3, 775.1 924.0, 642.4 924.0 L381.6 924.0 C248.9 924.0, 207.8 906.3, 162.8 861.2 C117.7 816.2, 100.0 775.1, 100.0 642.4 Z" fill="#1a5cf0"/>
+  <rect width="1024" height="1024" fill="#fff" mask="url(#g)"/>
 </svg>
