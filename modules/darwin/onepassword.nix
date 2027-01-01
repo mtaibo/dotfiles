@@ -3,35 +3,40 @@
 # inside the app: one pasted on top, as in Finder's Get Info, stays as it is.
 # Changing it breaks the seal of the app's files, not the signature of its
 # programs, which is what Touch ID, `op` and the browser look at.
-{ lib, pkgs, ... }:
+#
+# The app updates itself, and a new version converts its data so that an older
+# one may not read it. So it's copied here instead of with nix-darwin's own
+# module, which would put the older one back: only when it's missing or older.
+{ lib, pkgs, pkgsUnstable, ... }:
 let
-  icon = pkgs.runCommand "1password.icns" { nativeBuildInputs = [ pkgs.librsvg pkgs.libicns ]; } ''
-    for size in 16 32 128 256 512 1024; do
-      rsvg-convert -w $size ${../../assets/macos/icons/1password/icon.svg} -o $size.png
-    done
-    png2icns $out 16.png 32.png 128.png 256.png 512.png 1024.png
-  '';
+  app = pkgsUnstable._1password-gui;
+  # Drawn and compiled like the others in modules/home/darwin/app-icons.nix, but
+  # named Icon: it's the name the app asks for.
+  icon = ../../assets/macos/icons/1password/Assets.car;
 in {
   programs._1password.enable = true;
-  programs._1password-gui = {
-    enable = true;
-    package = pkgs._1password-gui.overrideAttrs (old: {
-      installPhase = old.installPhase + ''
-        install -m444 ${icon} "$out/Applications/1Password.app/Contents/Resources/icon.icns"
-      '';
-    });
-  };
 
-  # macOS keeps the old icon until it's told, and the Dock until it starts again.
   system.activationScripts.postActivation.text = lib.mkAfter ''
-    if [ "$(cat /var/db/1password-icon 2>/dev/null)" != ${icon} ]; then
-      app="/Applications/1Password.app"
-      # The mark of an icon pasted on top, from before.
-      /usr/bin/xattr -d com.apple.FinderInfo "$app" 2>/dev/null || true
-      /usr/bin/touch "$app"
-      /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$app" || true
-      echo ${icon} > /var/db/1password-icon
-      /usr/bin/killall Dock || true
+    app="/Applications/1Password.app"
+    installed=$(/usr/bin/plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist" 2>/dev/null) || installed=0
+    newest=$(printf '%s\n' "$installed" ${app.version} | ${pkgs.coreutils}/bin/sort -V | ${pkgs.coreutils}/bin/tail -n 1)
+    if [ "$newest" != "$installed" ]; then
+      echo "installing 1Password ${app.version}..." >&2
+      ${pkgs.rsync}/bin/rsync --archive --checksum --delete --chmod=-w --no-owner --no-group \
+        "${app}/Applications/1Password.app/" "$app"
+    fi
+
+    # Every new version brings its own icon back. macOS keeps showing the old one
+    # until it's told, and the Dock until it starts again.
+    if ! /usr/bin/cmp -s ${icon} "$app/Contents/Resources/Assets.car"; then
+      if /usr/bin/install -m 644 ${icon} "$app/Contents/Resources/Assets.car"; then
+        /usr/bin/xattr -d com.apple.FinderInfo "$app" 2>/dev/null || true
+        /usr/bin/touch "$app"
+        /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$app" || true
+        /usr/bin/killall Dock || true
+      else
+        echo "warning: 1Password's icon could not be set" >&2
+      fi
     fi
   '';
 }
