@@ -1,0 +1,123 @@
+/* Firefox's own pages (settings, add-ons, about:config) on the window's glass,
+   like its menus. They are see-through thanks to assets/firefox/glass-tabs.js;
+   the palette (--p-00…--p-0F) comes from modules/home/browsers/firefox-theme.nix.
+   Most of it is Firefox's own design tokens, so what an update renames just goes
+   back to its original look. */
+@-moz-document url-prefix("about:preferences"), url-prefix("about:addons"), url-prefix("about:config") {
+  :root {
+    --line: rgba(255, 255, 255, 0.08);
+    --fill: rgba(255, 255, 255, 0.06);
+    --fill-strong: rgba(255, 255, 255, 0.11);
+
+    background: transparent !important;
+    /* Still solid: what opens on top of the page. */
+    --background-color-canvas: var(--p-01) !important;
+
+    --color-accent-primary: var(--p-0D) !important;
+    --color-accent-primary-hover: color-mix(in srgb, var(--p-0D), white 12%) !important;
+    --color-accent-primary-active: color-mix(in srgb, var(--p-0D), black 12%) !important;
+    --focus-outline-color: var(--p-0D) !important;
+    --link-color: var(--p-0D) !important;
+    --link-color-hover: var(--p-0D) !important;
+    --background-color-box: var(--fill) !important;
+    --border-color: var(--line) !important;
+    --border-color-interactive: transparent !important;
+    --border-color-interactive-hover: transparent !important;
+    --border-color-interactive-active: transparent !important;
+    --border-color-interactive-disabled: transparent !important;
+
+    /* Cards: a light fill, no outline. */
+    --card-background-color: rgba(255, 255, 255, 0.045) !important;
+    --card-border: 0 !important;
+    --card-border-color: transparent !important;
+    --card-border-radius: 14px !important;
+    --card-box-shadow: none !important;
+
+    /* What is in them: boxes with a thin line. */
+    --box-border: 1px solid var(--line) !important;
+    --box-border-color: var(--line) !important;
+    --box-border-radius: 10px !important;
+    --box-border-radius-inner: 9px !important;
+    --box-background-color: transparent !important;
+
+    /* Buttons, fields and lists: filled, no outline. */
+    --button-background-color: var(--fill-strong) !important;
+    --button-background-color-hover: rgba(255, 255, 255, 0.16) !important;
+    --button-background-color-active: rgba(255, 255, 255, 0.2) !important;
+    --button-background-color-disabled: var(--fill) !important;
+    --button-background-color-primary: var(--p-0D) !important;
+    --button-text-color-primary: var(--p-00) !important;
+    --button-border-color: transparent !important;
+    --button-border-color-hover: transparent !important;
+    --button-border-color-active: transparent !important;
+    --button-border-color-disabled: transparent !important;
+    --button-border-radius: 8px !important;
+    --input-text-background-color: var(--fill) !important;
+    --input-text-border-color: transparent !important;
+    --input-border-color: transparent !important;
+    --input-border-radius: 8px !important;
+    --select-background-color: var(--fill-strong) !important;
+
+    --page-nav-button-gap: 2px !important;
+    --page-nav-hr-background-color: var(--line) !important;
+    --page-nav-margin-block-start: 24px !important;
+    --page-space-block-start: 24px !important;
+  }
+  body { background: transparent !important; }
+
+  /* These set their own, so they have to be told one by one. The sidebar is
+     like Thunderbird's folders. */
+  moz-page-nav-button {
+    --page-nav-button-border-radius: 8px !important;
+    --page-nav-button-padding: 7px 10px !important;
+    --page-nav-button-background-color: transparent !important;
+    --page-nav-button-background-color-hover: var(--fill) !important;
+    --page-nav-button-background-color-active: var(--fill-strong) !important;
+    --page-nav-button-background-color-selected: var(--fill-strong) !important;
+    --page-nav-button-text-color-selected: var(--p-07) !important;
+    --page-nav-button-indicator-background-color: transparent !important;
+  }
+  moz-box-button, moz-box-link, moz-box-item, moz-box-group {
+    --box-button-background-color: transparent !important;
+    --box-button-background-color-hover: var(--fill) !important;
+    --box-button-background-color-active: var(--fill-strong) !important;
+  }
+
+  moz-toggle { --toggle-dot-background-color: #fff !important; --toggle-dot-background-color-on-pressed: #fff !important; --toggle-background-color: rgba(255, 255, 255, 0.2) !important; --toggle-border-color: transparent !important; }
+  moz-promo { --promo-background-color: var(--fill) !important; --promo-border-color: transparent !important; }
+
+  .page-nav-heading-wrapper > .logo { display: none !important; }
+  .page-nav-heading-wrapper > .page-nav-heading { padding-inline-start: 10px !important; }
+  .nav-separator { border-color: var(--line) !important; margin-block: 8px !important; }
+  input:is([type="text"], [type="search"], [type="url"], [type="number"], #input):not([type="checkbox"], [type="radio"]) {
+    background-color: var(--fill) !important;
+    border-color: transparent !important;
+    border-radius: 8px !important;
+    &:focus { outline: 1px solid var(--p-0D) !important; outline-offset: 0 !important; }
+  }
+  /* An empty square on a dark card needs its outline. */
+  input:is([type="checkbox"], [type="radio"]):not(:checked) { border-color: rgba(255, 255, 255, 0.3) !important; }
+  select { background-color: var(--fill-strong) !important; border-color: transparent !important; border-radius: 8px !important; }
+}
+
+@-moz-document url-prefix("about:preferences") {
+  /* "Managed by your organization" is this flake, and advertising. */
+  #policies-container-content, #category-more-from-mozilla { display: none !important; }
+  /* The search goes up with the page: there is no solid colour to hide it under. */
+  #search-container { position: static !important; background: transparent !important; }
+  .pane-container { margin-inline: auto !important; }
+}
+
+@-moz-document url-prefix("about:addons") {
+  .sticky-container { position: static !important; background: transparent !important; }
+  .main-search { background: transparent !important; }
+  body #main, .sticky-container { margin-inline: auto !important; }
+  addon-page-header { --background-color-canvas: transparent !important; }
+}
+
+@-moz-document url-prefix("about:config") {
+  #toolbar { position: static !important; background: transparent !important; padding: 12px !important; border: 0 !important; }
+  #show-all, #prefs button { background-color: var(--fill-strong) !important; border-color: transparent !important; border-radius: 8px !important; }
+  #prefs tr:nth-child(odd) { background: rgba(255, 255, 255, 0.03) !important; }
+  #prefs tr:hover { background: var(--fill) !important; }
+}

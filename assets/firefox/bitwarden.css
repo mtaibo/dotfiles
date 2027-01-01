@@ -4,6 +4,9 @@
    with an update: what stops matching just goes back to its original look. */
 @-moz-document regexp("moz-extension://[^/]+/popup/index\\.html.*") {
   /* ---- Colours: those of Firefox's and Thunderbird's menus, in place of navy ---- */
+  /* See-through: the panel or window behind is glass. */
+  :root { color-scheme: dark !important; }
+  :root, body, app-root, app-root > div, popup-page, popup-page > main, popup-tab-navigation, popup-tab-navigation > div, popup-footer footer { background: transparent !important; }
   :root, .theme_dark {
     --color-gray-050: var(--p-07) !important;
     --color-gray-100: var(--p-06) !important;
@@ -115,6 +118,9 @@
     position: relative !important;
     & popup-header { display: none !important; }
     & bit-table-toolbar > div > div:first-child { padding: 10px 114px 6px 10px !important; }
+    /* Like the fields of a new message in Thunderbird: no box, a line below. */
+    & bit-table-toolbar { position: relative !important; &::after { content: "" !important; position: absolute !important; inset: auto 16px 0 !important; block-size: 1px !important; background: var(--line) !important; } }
+    & bit-table-toolbar bit-search form { background: transparent !important; }
     & div:has(> div > app-vault-fab) { inset-block: 11px auto !important; inset-inline: auto 78px !important; padding: 0 !important; }
     & app-vault-fab button {
       inline-size: 32px !important;
@@ -188,7 +194,11 @@
     & bit-section > section { font-size: 13px !important; color: var(--p-04) !important; }
     & bit-section > section > app-fido2-cipher-row:first-of-type { display: block; margin-block-start: 8px; }
     & div:has(> popup-page) { padding-block: 0 !important; }
-    & app-fido2-use-browser-link button[type="button"]:not([role]) { opacity: 0.6; & span, & i { font-size: 13px !important; } &:hover { opacity: 1; } }
+/* The way out, small and in line with the logins above. */
+    & app-fido2-use-browser-link > div { justify-content: flex-start !important; padding: 6px 12px 0 !important; }
+    & app-fido2-use-browser-link button[aria-haspopup] { opacity: 0.6; & span, & i { font-size: 12px !important; } &:is(:hover, [aria-expanded="true"]) { opacity: 1; } }
+    & bit-section:has(bit-search) { display: block; margin-block-end: 10px !important; }
+    & bit-no-items bit-svg, & bit-no-items svg { display: none !important; }
   }
 
   /* ---- Search and filters ---- */

@@ -130,6 +130,10 @@ in {
           contrast = 1.0;
           noise = 0.02;
           vibrancy = 0.1;
+          # Firefox's menus are glass too, but not the shadow around them: its
+          # opacity is under this.
+          popups = true;
+          popups_ignorealpha = 0.35;
         };
       };
 

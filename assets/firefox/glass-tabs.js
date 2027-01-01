@@ -1,4 +1,4 @@
-// Only blank tabs and Telegram are glass.
+// Only blank tabs, Firefox's settings, Telegram and Bitwarden are glass.
 // browser.tabs.allow_transparent_browser makes every tab see-through, so sites
 // that count on the browser's default background (App Store Connect) end up
 // with dark text over the wallpaper. This autoconfig script (loaded from
@@ -8,10 +8,28 @@
 // everywhere else, where Firefox then paints its usual white, or dark if the
 // site supports it.
 (() => {
-  const GLASS_SITES = ["https://web.telegram.org/a/"];
+  const GLASS_SITES = ["https://web.telegram.org/a/", "about:preferences", "about:addons", "about:config"];
+
+  const BITWARDEN = "{446900e4-71c2-419f-a6a7-df9c091e268b}";
+  const { WebExtensionPolicy } = Cu.getGlobalForObject(Services);
+
+  // Its pages in the windows it opens.
+  const isBitwarden = url =>
+    url.startsWith("moz-extension://") &&
+    WebExtensionPolicy.getByHostname(url.split("/")[2])?.id === BITWARDEN;
 
   const isGlass = (win, url) =>
-    win.isBlankPageURL(url) || GLASS_SITES.some(site => url.startsWith(site));
+    win.isBlankPageURL(url) || isBitwarden(url) || GLASS_SITES.some(site => url.startsWith(site));
+
+  // And its popup in the toolbar, before it loads.
+  const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+  ExtensionParent.apiManager.on("extension-browser-inserted", (event, browser) => {
+    const group = WebExtensionPolicy.getByID(BITWARDEN)?.browsingContextGroupId;
+    if (group && browser.getAttribute("webextension-view-type") === "popup" &&
+        browser.getAttribute("initialBrowsingContextGroupId") === String(group)) {
+      browser.setAttribute("transparent", "true");
+    }
+  });
 
   const update = (win, browser, uri) =>
     browser.toggleAttribute("transparent", isGlass(win, uri.spec));

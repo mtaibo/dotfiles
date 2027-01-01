@@ -2,16 +2,69 @@
 // as a menu under its key in the toolbar: no title bar, and tied to the browser
 // window, so they move with it. On Linux Hyprland makes them a panel
 // (modules/home/desktop/hyprland.nix). Esc closes them, like any menu.
+// Those windows and its popup are glass (modules/home/browsers/firefox-theme.nix).
 // It also leaves Apple's passkeys to macOS.
 (() => {
   const BITWARDEN = "{446900e4-71c2-419f-a6a7-df9c091e268b}";
   const BUTTON = "_446900e4-71c2-419f-a6a7-df9c091e268b_-browser-action";
-  // The passkey prompt has little in it.
-  const PASSKEY = { width: 360, height: 320 };
+  // The passkey prompt has little in it: it gets this and then fits what it shows.
+  const PASSKEY = { width: 360, height: 220 };
   const PANEL = { width: 380, height: 560 };
   const GAP = 6;
+  const MARGIN = 14;
 
   const sizeFor = url => (url.includes("#/fido2") ? PASSKEY : PANEL);
+
+  // Runs in the window's page. Bitwarden changes its address to the vault's
+  // while it shows the passkey prompt, so it looks for the passkey prompt and says how tall it
+  // is, with its menu if it is open, or 0 when it is showing something else.
+  const measure = function () {
+    let last;
+    const look = () => {
+      const doc = content.document;
+      const prompt = doc.querySelector("app-fido2");
+      let height = 0;
+      if (prompt) {
+        const scrolled = prompt.querySelector('[data-testid="popup-layout-scroll-region"]')?.scrollTop ?? 0;
+        for (const element of prompt.querySelectorAll("*")) {
+          if (!element.childElementCount && !element.closest("popup-footer")) {
+            const box = element.getBoundingClientRect();
+            height = Math.max(height, box.height && box.bottom + scrolled);
+          }
+        }
+        height += prompt.querySelector("popup-footer")?.getBoundingClientRect().height ?? 0;
+        const menu = doc.querySelector('.cdk-overlay-pane [role="menu"]');
+        const button = prompt.querySelector('[aria-expanded="true"]');
+        // It opens above its button when it fits there.
+        if (menu && button) {
+          const { top, bottom } = button.getBoundingClientRect();
+          const room = menu.getBoundingClientRect().height;
+          height = Math.max(height, top < room ? bottom + room : 0);
+        }
+      }
+      height = Math.ceil(height);
+      if (height !== last) {
+        last = height;
+        sendAsyncMessage("Bitwarden:Height", height);
+      }
+    };
+    addEventListener("DOMContentLoaded", ({ target }) => {
+      if (target !== content.document || !target.documentURI.startsWith("moz-extension:")) {
+        return;
+      }
+      let waiting = false;
+      new content.MutationObserver(() => {
+        if (!waiting) {
+          waiting = true;
+          content.setTimeout(() => {
+            waiting = false;
+            look();
+          }, 30);
+        }
+      }).observe(target, { childList: true, subtree: true, characterData: true, attributeFilter: ["aria-expanded", "class"] });
+      look();
+    });
+  };
 
   const firstURL = arg => {
     if (arg instanceof Ci.nsIArray) {
@@ -86,6 +139,14 @@
         place(win, main, size);
       }
     });
+    // One window can go from unlocking to the passkey, or the other way round.
+    win.messageManager.addMessageListener("Bitwarden:Height", ({ data: height }) => {
+      size = height
+        ? { width: PASSKEY.width, height: Math.min(Math.max(height + MARGIN, 120), PANEL.height) }
+        : PANEL;
+      place(win, main, size);
+    });
+    win.messageManager.loadFrameScript(`data:application/javascript,${encodeURIComponent(`(${measure})()`)}`, true);
     win.addEventListener("keydown", event => {
       if (event.key === "Escape") {
         win.close();
@@ -100,16 +161,6 @@
       if (main && !main.closed) {
         attach(win, main);
       }
-      // One window can go from unlocking to the passkey, or the other way round.
-      win.gBrowser.addTabsProgressListener({
-        onLocationChange(browser, webProgress, request, location) {
-          const next = sizeFor(location.spec);
-          if (webProgress.isTopLevel && location.spec !== "about:blank" && next !== size) {
-            size = next;
-            place(win, main, size);
-          }
-        },
-      });
     };
     Services.obs.addObserver(onStartup, "browser-delayed-startup-finished");
   };
@@ -130,12 +181,13 @@
     }, { once: true });
   }, "domwindowopened");
 
+  const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+
   // Apple's own passkey lives in the Mac's keychain, but Bitwarden puts itself
   // in between and the sign-in fails ("Failed to verify your identity",
   // github.com/bitwarden/clients/issues/22136). Its passkey scripts stay out of
   // Apple's sites, so macOS answers; filling in passwords there still works.
   const APPLE = ["https://*.apple.com/*", "https://*.icloud.com/*"];
-  const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
   ExtensionParent.apiManager.on("startup", (event, extension) => {
     if (extension.id !== BITWARDEN) {
       return;

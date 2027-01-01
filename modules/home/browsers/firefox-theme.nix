@@ -3,16 +3,19 @@
 { config, lib, ... }:
 let
   c = config.lib.stylix.colors;
-  glass = "rgba(${c.base00-rgb-r}, ${c.base00-rgb-g}, ${c.base00-rgb-b}, ${toString config.stylix.opacity.terminal})";
-  # The palette for Bitwarden's popup and its menu in websites, each colour also as the "r g b" it uses.
-  bitwarden = ''
-    @-moz-document regexp("moz-extension://[^/]+/(popup/index|overlay/menu-(list|button))\\.html.*") {
+  glassAt = opacity: "rgba(${c.base00-rgb-r}, ${c.base00-rgb-g}, ${c.base00-rgb-b}, ${toString opacity})";
+  glass = glassAt config.stylix.opacity.terminal;
+  # The palette for Firefox's own pages and for Bitwarden's popup and its menu
+  # in websites, each colour also as the "r g b" Bitwarden uses.
+  pages = ''
+    @-moz-document regexp("moz-extension://[^/]+/(popup/index|overlay/menu-(list|button))\\.html.*"), regexp("about:(preferences|addons|config).*") {
       :root {
     ${lib.concatMapStrings (n: let b = "base0${n}"; in
       "    --p-0${n}: #${c.${b}}; --t-0${n}: ${c."${b}-rgb-r"} ${c."${b}-rgb-g"} ${c."${b}-rgb-b"};\n"
     ) (lib.stringToCharacters "0123456789ABCDEF")}  }
     }
-  '' + builtins.readFile ../../../assets/firefox/bitwarden.css;
+  '' + builtins.readFile ../../../assets/firefox/bitwarden.css
+    + builtins.readFile ../../../assets/firefox/settings.css;
 in {
   # Firefox looks like a native GTK app (firefox-gnome-theme) in our colours.
   stylix.targets.firefox = {
@@ -62,7 +65,7 @@ in {
       }
       /* The address bar's results get a solid surface again: the theme paints
          it on .urlbarView-body-outer, which Firefox 159 no longer has. */
-      #urlbar .urlbarView {
+      .urlbarView {
         background: var(--gnome-menu-background) !important;
         padding: 6px 8px !important;
       }
@@ -101,6 +104,45 @@ in {
         & .toolbarbutton-badge { display: none !important; }
         &[badge]:not([badge=""]) .toolbarbutton-icon { fill: #${c.base0D} !important; color: #${c.base0D} !important; }
       }
+      /* Menu rows without a box of their own until they are pointed at: this
+         Firefox gives them the background of its buttons. */
+      .subviewbutton { background-color: transparent !important; }
+      /* No offer to sign in to sync under the history. */
+      sync-promo { display: none !important; }
+      /* The site's panel (the shield): one column and plain surfaces. */
+      #trustpanel-popup {
+        & #trustpanel-graphic-section { background: rgba(255, 255, 255, 0.06) !important; border-color: transparent !important; border-radius: 10px !important; margin: 6px 8px 8px !important; }
+        & #trustpanel-graphic-image { inline-size: 32px !important; block-size: 32px !important; }
+        & .trustpanel-card-main { align-items: center !important; }
+        & #trustpanel-toggle-section, & #trackercount-toggle-section { margin: 0 !important; padding: 6px 12px !important; }
+        & :is(#trustpanel-toggle-checkbox-container, #trackercount-toggle-checkbox-container) {
+          align-items: center !important;
+          & > label { margin: 0 !important; flex: 1 !important; }
+          & > moz-toggle { block-size: auto !important; margin: 0 !important; align-self: center !important; }
+        }
+        & #trustpanel-etp-description { opacity: 0.6; margin-block-start: 4px !important; }
+      }
+      /* Menus and panels on the same glass as the window. Hyprland blurs what
+         is behind (blur:popups in modules/home/desktop/hyprland.nix); on the
+         Mac macos-blur.js does, and reads in --window-blur how round they are. */
+      :root { --menu-glass: ${glass}; }
+      /* Over a blank tab the window's own glass is already dark, and with as
+         much again on top nothing would show through. Websites can be white,
+         so there it stays dark enough to read. */
+      :root:has(#tabbrowser-tabpanels > .deck-selected browser[transparent]) { --menu-glass: ${glassAt "0.4"}; }
+      panel:not(.autoscroller, #hack), menupopup:not(.in-menulist, menulist > *, #hack) {
+        --window-blur: 16px;
+        --panel-background-color: var(--menu-glass) !important;
+        --panel-border-color: rgba(255, 255, 255, 0.1) !important;
+        --panel-border-radius: 16px !important;
+      }
+      menupopup:not(.in-menulist, menulist > *, #hack) { --window-blur: 12px; --panel-border-radius: 12px !important; background: transparent !important; }
+      panel:has(panelview[id*="446900e4-71c2-419f-a6a7-df9c091e268b"]) .webextension-popup-browser { background: transparent !important; }
+      /* The address bar's results are inside the window, so CSS can blur. */
+      #urlbar .urlbarView {
+        background: var(--menu-glass) !important;
+        backdrop-filter: blur(20px);
+      }
       /* The main menu, down to what has no button or shortcut at hand. */
       #appMenu-fxa-status2, #appMenu-fxa-sign-in-promo, #appMenu-fxa-separator,
       #appMenu-create-profile-button, #appMenu-profiles-button, #appMenu-menu-message,
@@ -129,7 +171,7 @@ in {
       #appMenu-find-button2 { list-style-image: var(--gnome-icon-edit-find-symbolic) !important; }
       #appMenu-settings-button { list-style-image: var(--gnome-icon-settings-symbolic) !important; }
     '';
-    userContent = lib.mkAfter (bitwarden + ''
+    userContent = lib.mkAfter (pages + ''
       @-moz-document url("about:blank"), url("about:newtab"), url("about:home") {
         :root, body { background: transparent !important; }
       }
