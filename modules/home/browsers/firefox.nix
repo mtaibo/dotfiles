@@ -65,7 +65,7 @@ in {
             nav-bar = [
               "home-button" "back-button" "forward-button"
               "urlbar-container" "stop-reload-button"
-              "downloads-button" "_446900e4-71c2-419f-a6a7-df9c091e268b_-browser-action"
+              "downloads-button" "_d634138d-c276-4fc8-924b-40a0ea21d284_-browser-action"
               "unified-extensions-button"
             ];
             TabsToolbar = [ "tabbrowser-tabs" "new-tab-button" "alltabs-button" ];

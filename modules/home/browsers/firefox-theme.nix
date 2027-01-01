@@ -5,16 +5,16 @@ let
   c = config.lib.stylix.colors;
   glassAt = opacity: "rgba(${c.base00-rgb-r}, ${c.base00-rgb-g}, ${c.base00-rgb-b}, ${toString opacity})";
   glass = glassAt config.stylix.opacity.terminal;
-  # The palette for Firefox's own pages and for Bitwarden's popup and its menu
-  # in websites, each colour also as the "r g b" Bitwarden uses.
+  # The palette for Firefox's own pages and for 1Password's popup and menus in
+  # websites.
   pages = ''
-    @-moz-document regexp("moz-extension://[^/]+/(popup/index|overlay/menu-(list|button))\\.html.*"), regexp("about:(preferences|addons|config).*") {
+    @-moz-document regexp("moz-extension://[^/]+/(popup/index|app/app|inline/[a-z-]+/[a-z-]+)\\.html.*"), regexp("about:(preferences|addons|config).*") {
       :root {
     ${lib.concatMapStrings (n: let b = "base0${n}"; in
-      "    --p-0${n}: #${c.${b}}; --t-0${n}: ${c."${b}-rgb-r"} ${c."${b}-rgb-g"} ${c."${b}-rgb-b"};\n"
+      "    --p-0${n}: #${c.${b}};\n"
     ) (lib.stringToCharacters "0123456789ABCDEF")}  }
     }
-  '' + builtins.readFile ../../../assets/firefox/bitwarden.css
+  '' + builtins.readFile ../../../assets/firefox/onepassword.css
     + builtins.readFile ../../../assets/firefox/settings.css;
 in {
   # Firefox looks like a native GTK app (firefox-gnome-theme) in our colours.
@@ -96,13 +96,12 @@ in {
         -moz-context-properties: fill, fill-opacity;
         fill: currentColor;
       }
-      /* Bitwarden as one more icon of the set: a key, faded while it's locked and
-         in the accent, with no number over it, when it has something for the site. */
-      #_446900e4-71c2-419f-a6a7-df9c091e268b_-browser-action .unified-extensions-item-action-button {
+      /* 1Password as one more icon of the set: a key, faded while it's locked. It
+         never says whether it has something for the site. */
+      #_d634138d-c276-4fc8-924b-40a0ea21d284_-browser-action .unified-extensions-item-action-button {
         list-style-image: var(--gnome-icon-key-symbolic) !important;
-        &[style*="_locked"], &[style*="_gray"] { opacity: 0.45 !important; }
+        &[style*="-locked"] { opacity: 0.45 !important; }
         & .toolbarbutton-badge { display: none !important; }
-        &[badge]:not([badge=""]) .toolbarbutton-icon { fill: #${c.base0D} !important; color: #${c.base0D} !important; }
       }
       /* Menu rows without a box of their own until they are pointed at: this
          Firefox gives them the background of its buttons. */
@@ -137,7 +136,7 @@ in {
         --panel-border-radius: 16px !important;
       }
       menupopup:not(.in-menulist, menulist > *, #hack) { --window-blur: 12px; --panel-border-radius: 12px !important; background: transparent !important; }
-      panel:has(panelview[id*="446900e4-71c2-419f-a6a7-df9c091e268b"]) .webextension-popup-browser { background: transparent !important; }
+      panel:has(panelview[id*="d634138d-c276-4fc8-924b-40a0ea21d284"]) .webextension-popup-browser { background: transparent !important; }
       /* The address bar's results are inside the window, so CSS can blur. */
       #urlbar .urlbarView {
         background: var(--menu-glass) !important;

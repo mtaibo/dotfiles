@@ -1,4 +1,4 @@
-// Only blank tabs, Firefox's settings, Telegram, TPCloud and Bitwarden are glass.
+// Only blank tabs, Firefox's settings, Telegram, TPCloud and 1Password are glass.
 // browser.tabs.allow_transparent_browser makes every tab see-through, so sites
 // that count on the browser's default background (App Store Connect) end up
 // with dark text over the wallpaper. This autoconfig script (loaded from
@@ -17,23 +17,23 @@
     "about:config",
   ];
 
-  const BITWARDEN = "{446900e4-71c2-419f-a6a7-df9c091e268b}";
+  const ONEPASSWORD = "{d634138d-c276-4fc8-924b-40a0ea21d284}";
   const { WebExtensionPolicy } = Cu.getGlobalForObject(Services);
 
-  // Its pages in the windows it opens.
-  const isBitwarden = url =>
-    url.startsWith("moz-extension://") &&
-    WebExtensionPolicy.getByHostname(url.split("/")[2])?.id === BITWARDEN;
+  // Its popup's page, in the windows it opens.
+  const isOnePassword = url =>
+    /^moz-extension:\/\/[^/]+\/popup\//.test(url) &&
+    WebExtensionPolicy.getByHostname(url.split("/")[2])?.id === ONEPASSWORD;
 
   const isGlass = (win, url) =>
-    win.isBlankPageURL(url) || isBitwarden(url) || GLASS_SITES.some(site => url.startsWith(site));
+    win.isBlankPageURL(url) || isOnePassword(url) || GLASS_SITES.some(site => url.startsWith(site));
 
   // And its popup in the toolbar, before it loads.
   const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
   ExtensionParent.apiManager.on("extension-browser-inserted", (event, browser) => {
-    const group = WebExtensionPolicy.getByID(BITWARDEN)?.browsingContextGroupId;
-    if (group && browser.getAttribute("webextension-view-type") === "popup" &&
-        browser.getAttribute("initialBrowsingContextGroupId") === String(group)) {
+    const group = WebExtensionPolicy.getByID(ONEPASSWORD)?.browsingContextGroupId;
+    if (browser.getAttribute("webextension-view-type") === "popup" &&
+        group && browser.getAttribute("initialBrowsingContextGroupId") === String(group)) {
       browser.setAttribute("transparent", "true");
     }
   });

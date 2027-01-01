@@ -1,5 +1,5 @@
-// Names the windows that extensions open (Bitwarden's and 1Password's passkey
-// prompts) before they show. They start as "Mozilla Firefox", like any other,
+// Names the windows that extensions open (1Password's passkey prompts)
+// before they show. They start as "Mozilla Firefox", like any other,
 // and Hyprland decides where a window goes from its first title: with these
 // it opens them as a small panel (modules/home/desktop/hyprland.nix).
 // It has to be on DOMContentLoaded: "browser-window-before-show" comes with
@@ -21,8 +21,8 @@
           !win.toolbar.visible &&
           url.startsWith("moz-extension://")
         ) {
-          // Bitwarden's passkey prompt has little in it: a smaller panel.
-          win.document.title = url.includes("#/fido2") ? "Extension passkey" : "Extension popup";
+          // 1Password's has two columns: a wider panel.
+          win.document.title = url.endsWith("#detached") ? "Extension columns" : "Extension popup";
         }
       } catch (e) {
         Cu.reportError(e);

@@ -178,13 +178,13 @@ in {
         # Firefox asks to maximize new windows once they load; tiled ones already
         # fill their place. Fullscreen (videos, F11) is another event.
         "suppressevent maximize, class:^(firefox)$"
-        # The password managers' passkey prompts: a panel under the extensions'
+        # 1Password's passkey prompts: a panel under the extensions'
         # icons (assets/firefox/extension-popups.js gives them this title).
-        "float, class:^(firefox)$, initialTitle:^Extension (popup|passkey)$"
+        "float, class:^(firefox)$, initialTitle:^Extension (popup|columns)$"
         "size 400 640, class:^(firefox)$, initialTitle:^Extension popup$"
         "move 100%-424 136, class:^(firefox)$, initialTitle:^Extension popup$"
-        "size 360 320, class:^(firefox)$, initialTitle:^Extension passkey$"
-        "move 100%-384 136, class:^(firefox)$, initialTitle:^Extension passkey$"
+        "size 600 450, class:^(firefox)$, initialTitle:^Extension columns$"
+        "move 100%-624 136, class:^(firefox)$, initialTitle:^Extension columns$"
         # Thunderbird's questions (passwords, warnings) aren't marked as dialogs.
         "float, class:^(thunderbird)$, title:^(Authentication Required|Enter your password|Mail Server Password|Alert|Confirm).*$"
         "center, class:^(thunderbird)$, title:^(Authentication Required|Enter your password|Mail Server Password|Alert|Confirm).*$"
