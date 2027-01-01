@@ -119,8 +119,8 @@ TOOLS = [
         [("help", "la lista"), ("help <comando>", "qué hace y cómo se usa")],
     ),
     Tool(
-        "keys", "Contraseñas", "tus contraseñas de Bitwarden",
-        "Busca, copia, crea y edita lo que hay en Bitwarden sin salir de la terminal: contraseñas, códigos 2FA, tarjetas y notas. No guarda nada por su cuenta. La primera vez pide la cuenta.",
+        "keys", "Contraseñas", "tus contraseñas de 1Password",
+        "Busca, copia, crea y edita lo que hay en 1Password sin salir de la terminal: contraseñas, códigos 2FA, tarjetas y notas. No guarda nada por su cuenta. La app de 1Password tiene que dejarle: Settings > Developer > «Integrate with 1Password CLI».",
         [
             ("keys", "abre el menú: escribe para buscar, Intro copia la contraseña"),
             ("keys <nombre>", "copia su contraseña"),
@@ -128,11 +128,9 @@ TOOLS = [
             ("keys <nombre> codigo", "copia el código 2FA"),
             ("keys nueva", "guarda una entrada nueva"),
             ("keys generar [largo]", "copia una contraseña al azar"),
-            ("keys sync", "trae los cambios de otros aparatos"),
-            ("keys bloquear", "cierra la bóveda"),
-            ("keys cuenta", "cambia de cuenta"),
+            ("keys bloquear", "cierra 1Password en esta terminal"),
         ],
-        ["Lo copiado se borra del portapapeles a los 30 s, y la bóveda se cierra sola tras 15 min sin usarla.", "Las passkeys no funcionan desde la terminal: para eso está la extensión."],
+        ["Lo copiado se borra del portapapeles a los 30 s, y 1Password vuelve a pedir la huella tras 10 min sin usarlo, o en otra terminal.", "Las passkeys no funcionan desde la terminal: para eso está la extensión."],
         where="el sobremesa, el portátil y el Mac, solo en la cuenta de Miguel",
     ),
     Tool(

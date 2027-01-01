@@ -1,15 +1,12 @@
-"""keys: finds, copies, creates and edits the passwords in Bitwarden, from the terminal."""
+"""keys: finds, copies, creates and edits the passwords in 1Password, from the terminal."""
 
 import base64
-import fcntl
 import hashlib
-import http.client
 import json
 import os
 import re
 import secrets
 import shutil
-import socket
 import string
 import subprocess
 import sys
@@ -17,21 +14,21 @@ import termios
 import time
 import unicodedata
 from dataclasses import dataclass, field
-from datetime import datetime
-from pathlib import Path
 from typing import Any
 
-from cli import accent, bold, dim, green, warn
+from cli import green, warn
 from tui import Line, Message, Terminal, card, fit, paint, width
 
-BW = "@bw@"
 MAC = sys.platform == "darwin"
 CLEAR_AFTER = 30  # seconds a secret stays in the clipboard
-LOCK_AFTER = 900  # seconds without use until the vault closes
-SYNC_AFTER = 600  # seconds until the changes from other devices are looked for again
+FORGET_AFTER = 600  # seconds an entry stays on screen without a key
 SYMBOLS = "!@#$%&*-_=+?"
-LOGIN, NOTE, CARD, IDENTITY = 1, 2, 3, 4
-KINDS = {LOGIN: "", NOTE: "nota", CARD: "tarjeta", IDENTITY: "identidad", 5: "clave SSH"}
+LOGIN = "LOGIN"
+KINDS = {
+    LOGIN: "", "PASSWORD": "contraseña", "SECURE_NOTE": "nota", "CREDIT_CARD": "tarjeta", "IDENTITY": "identidad", "SSH_KEY": "clave SSH",
+    "API_CREDENTIAL": "clave de API", "DOCUMENT": "documento", "BANK_ACCOUNT": "banco", "SERVER": "servidor", "WIRELESS_ROUTER": "wifi",
+}
+NO_ACCOUNT = "Falta conectar 1Password: en su app, Settings > Developer > «Integrate with 1Password CLI»"
 
 USAGE = """uso: keys                    abre el menú
      keys <nombre>           copia su contraseña
@@ -39,28 +36,22 @@ USAGE = """uso: keys                    abre el menú
      keys <nombre> codigo    copia el código 2FA
      keys nueva              guarda una entrada nueva
      keys generar [largo]    copia una contraseña al azar
-     keys sync               trae los cambios de otros aparatos
-     keys bloquear           cierra la bóveda
-     keys cuenta             cambia de cuenta"""
+     keys bloquear           cierra 1Password en esta terminal"""
 
 
 class Trouble(Exception):
     """Something the user has to know, already in words."""
 
 
-class WrongFolder(Trouble):
-    """The folder written in the form doesn't exist."""
-
-
 class NoAccount(Exception):
-    """Nobody has signed in on this computer."""
+    """1Password's app doesn't let `op` in on this computer."""
 
 
 class Locked(Exception):
-    """The vault has to be opened first."""
+    """1Password would have to ask for permission first."""
 
 
-# The vault. Everything about Bitwarden is in this class, so that another
+# The vault. Everything about 1Password is in this class, so that another
 # manager only needs one with the same methods.
 
 
@@ -68,191 +59,116 @@ class Locked(Exception):
 class Entry:
     id: str
     name: str
-    kind: int
+    kind: str
     user: str = ""
     sites: list[str] = field(default_factory=list)
-    folder: str = ""
+    tags: list[str] = field(default_factory=list)
     favorite: bool = False
-    has_code: bool = False
-    period: int = 30
-    reprompt: bool = False
-
-
-class Connection(http.client.HTTPConnection):
-    """HTTP over a socket file, which only this user can open: no port for others to knock on."""
-
-    def __init__(self, path: Path) -> None:
-        # The host is only the name bw expects; nothing goes out to the network.
-        super().__init__("localhost", 8087, timeout=60)
-        self.path = path
-
-    def connect(self) -> None:
-        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        self.sock.settimeout(self.timeout)
-        self.sock.connect(str(self.path))
 
 
 class Vault:
-    """Bitwarden, through `bw serve`: its own program, waiting in the background."""
+    """1Password, through `op`, its own program. Its app asks for the fingerprint or the password when it has to."""
 
-    folder = Path.home() / ".cache/keys"
-    door = folder / "bw.sock"
-    used = folder / "used"  # touched with every use; without it, the program stops
-
-    def call(self, method: str, path: str, body: Any = None, use: bool = True) -> Any:
-        if use and self.used.exists():
-            self.used.touch()
+    def op(self, *args: str, give: Any = None) -> Any:
+        feed: dict[str, Any] = {"stdin": subprocess.DEVNULL} if give is None else {"input": json.dumps(give)}
         try:
-            return self.send(method, path, body)
-        except (FileNotFoundError, ConnectionRefusedError):
-            self.start()
-            return self.send(method, path, body)
-
-    def send(self, method: str, path: str, body: Any) -> Any:
-        link = Connection(self.door)
-        try:
-            link.request(method, path, None if body is None else json.dumps(body), {"Content-Type": "application/json"})
-            answer = json.loads(link.getresponse().read())
-        except (FileNotFoundError, ConnectionRefusedError):
-            raise
-        except (OSError, http.client.HTTPException, ValueError) as e:
-            raise Trouble("Bitwarden no responde") from e
-        finally:
-            link.close()
-        if not answer.get("success"):
-            text = answer.get("message") or "Bitwarden ha fallado"
-            if "locked" in text.lower():
-                raise Locked
-            if "fetch" in text.lower():
-                text = "No hay conexión con Bitwarden"
-            raise Trouble(text)
-        return answer.get("data")
-
-    def start(self) -> None:
-        # Without an account, `bw serve` doesn't even start.
-        res = subprocess.run([BW, "status"], env=self.env(), stdin=subprocess.DEVNULL, capture_output=True, text=True)
-        if '"unauthenticated"' in res.stdout:
-            raise NoAccount
-        self.folder.mkdir(mode=0o700, parents=True, exist_ok=True)
-        self.folder.chmod(0o700)
-        self.used.touch()
-        subprocess.Popen(
-            [sys.argv[0], "--serve"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True,
-        )
-        for _ in range(150):
-            time.sleep(0.1)
-            try:
-                self.send("GET", "/status", None)
-                return
-            except (FileNotFoundError, ConnectionRefusedError):
-                pass
-        raise Trouble("El programa de Bitwarden no arranca")
-
-    def serve(self) -> int:
-        """The background process: bw, until nobody uses it for a while. The vault is only open in its memory."""
-        os.umask(0o077)
-        with open(self.folder / "lock", "w") as lock:
-            try:
-                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except OSError:
-                return 0  # there's one already
-            self.door.unlink(missing_ok=True)
-            child = subprocess.Popen([BW, "serve", "--hostname", f"unix://{self.door}"], env=self.env())
-            try:
-                while child.poll() is None and self.used.exists() and time.time() - self.used.stat().st_mtime < LOCK_AFTER:
-                    time.sleep(1)
-            finally:
-                child.terminate()
-                child.wait()
-                self.door.unlink(missing_ok=True)
-        return 0
-
-    def stop(self) -> None:
-        self.used.unlink(missing_ok=True)
-        for _ in range(100):
-            if not self.door.exists():
-                return
-            time.sleep(0.1)
-
-    def env(self) -> dict[str, str]:
-        return {k: v for k, v in os.environ.items() if k != "BW_SESSION"}
-
-    def info(self) -> dict[str, Any]:
-        return self.call("GET", "/status")["template"]
-
-    def status(self) -> str:
-        return self.info()["status"]
-
-    def sign_in(self, server: str) -> bool:
-        """bw asks for the email, the password and the codes itself, in the terminal."""
-        self.stop()
-        subprocess.run([BW, "logout"], env=self.env(), capture_output=True)
-        res = subprocess.run([BW, "config", "server", server], env=self.env(), capture_output=True, text=True)
+            # From the PATH: on Linux, 1Password only trusts the copy the system installs.
+            res = subprocess.run(["op", "--format", "json", *args], capture_output=True, text=True, timeout=120, **feed)
+        except FileNotFoundError as e:
+            raise Trouble("Falta op, el programa de 1Password para la terminal") from e
+        except subprocess.TimeoutExpired as e:
+            raise Trouble("1Password no responde") from e
         if res.returncode:
-            raise Trouble(res.stderr.strip() or "No se puede elegir ese servidor")
-        # What it prints when done is a key to the vault: nobody needs it.
-        return subprocess.run([BW, "login", "--raw"], env=self.env(), stdout=subprocess.DEVNULL).returncode == 0
-
-    def unlock(self, password: str) -> bool:
+            raise self.problem(res.stderr)
         try:
-            self.call("POST", "/unlock", {"password": password})
-        except Trouble as e:
-            if "decryption" in str(e) or "nvalid master password" in str(e):
-                return False
-            raise
+            return json.loads(res.stdout) if res.stdout.strip() else None
+        except ValueError as e:
+            raise Trouble("No se entiende lo que responde 1Password") from e
+
+    @staticmethod
+    def problem(said: str) -> Exception:
+        text = re.sub(r"^\[ERROR\] \S+ \S+ ", "", said.strip())
+        low = text.lower()
+        if "no accounts configured" in low or "no account found" in low:
+            return NoAccount()
+        if "not signed in" in low or "not currently signed in" in low:
+            return Locked()
+        if any(w in low for w in ("dismissed", "denied", "authorization timeout")):
+            return Trouble("1Password no ha dado permiso")
+        if "desktop app" in low:
+            return Trouble("Abre la app de 1Password y prueba otra vez")
+        return Trouble(text.splitlines()[0] if text else "1Password ha fallado")
+
+    def is_open(self) -> bool:
+        """Whether this terminal already has permission, without asking for it."""
+        try:
+            self.op("whoami")
+        except (NoAccount, Locked, Trouble):
+            return False
         return True
 
     def lock(self) -> None:
-        self.call("POST", "/lock")
+        if self.is_open():
+            self.op("signout", "--all")
+            if self.is_open():
+                raise Trouble("Sigue abierta en esta terminal: bloquéala en la app de 1Password")
 
-    def sync(self) -> None:
-        self.call("POST", "/sync")
-
-    def refresh(self) -> None:
-        """Brings the changes from other devices, if it's been a while. Without network, the copy here is used."""
-        last = self.info().get("lastSync")
-        if not last or time.time() - datetime.fromisoformat(last).timestamp() > SYNC_AFTER:
-            try:
-                self.sync()
-            except Trouble:
-                pass
-
-    def folders(self) -> dict[str, str]:
-        return {f["id"]: f["name"] for f in self.call("GET", "/list/object/folders")["data"] if f.get("id")}
-
-    def entries(self) -> list[Entry]:
-        folders = self.folders()
-        found = []
-        for item in self.call("GET", "/list/object/items")["data"]:
-            login = item.get("login") or {}
-            period = re.search(r"[?&]period=([1-9]\d*)", login.get("totp") or "")
-            found.append(Entry(
-                item["id"], item.get("name") or "(sin nombre)", item["type"], login.get("username") or "",
-                [u["uri"] for u in login.get("uris") or [] if u.get("uri")],
-                folders.get(item.get("folderId") or "", ""), bool(item.get("favorite")),
-                bool(login.get("totp")), int(period[1]) if period else 30, bool(item.get("reprompt")),
-            ))
+    def entries(self, fresh: bool = False) -> list[Entry]:
+        items = self.op("item", "list", *(["--cache=false"] if fresh else [])) or []
+        found = [Entry(
+            item["id"], item.get("title") or "(sin nombre)", item["category"],
+            # For a login, its user; for the rest it can be part of a card's number or of a note.
+            (item.get("additional_information") or "").strip("—") if item["category"] == LOGIN else "",
+            [u["href"] for u in sorted(item.get("urls") or [], key=lambda u: not u.get("primary")) if u.get("href")],
+            item.get("tags") or [], bool(item.get("favorite")),
+        ) for item in items]
         return sorted(found, key=lambda e: (not e.favorite, plain(e.name)))
 
     def item(self, entry: Entry) -> dict[str, Any]:
-        return self.call("GET", f"/object/item/{entry.id}")
+        return self.op("item", "get", entry.id, "--reveal")
 
-    def code(self, entry: Entry, use: bool = True) -> tuple[str, float]:
+    def code(self, entry: Entry) -> tuple[str, float]:
         """The current two-step code and when it stops working."""
-        until = (time.time() // entry.period + 1) * entry.period
-        return self.call("GET", f"/object/totp/{entry.id}", use=use)["data"], until
+        return code_in(entry, self.item(entry))
 
     def create(self, item: dict[str, Any]) -> None:
-        self.call("POST", "/object/item", item)
+        self.op("item", "create", "-", give=item)
 
-    def replace(self, entry_id: str, item: dict[str, Any]) -> None:
-        self.call("PUT", f"/object/item/{entry_id}", item)
+    def change(self, entry: Entry, flags: list[str], values: list[str]) -> None:
+        """Only what changed, and never as a whole item: that would delete its passkey.
+
+        For a moment, other programs of this computer could see the new values.
+        """
+        if flags or values:
+            self.op("item", "edit", entry.id, *flags, *(["--", *values] if values else []))
 
     def favorite(self, entry: Entry) -> None:
-        self.replace(entry.id, {**self.item(entry), "favorite": not entry.favorite})
+        self.change(entry, [f"--favorite={'false' if entry.favorite else 'true'}"], [])
 
-    def trash(self, entry: Entry) -> None:
-        self.call("DELETE", f"/object/item/{entry.id}")
+    def archive(self, entry: Entry) -> None:
+        self.op("item", "delete", entry.id, "--archive")
+
+
+def parts(item: dict[str, Any]) -> list[dict[str, Any]]:
+    return item.get("fields") or []
+
+
+def value(item: dict[str, Any], key: str) -> str:
+    """A field by its purpose, which doesn't depend on its name."""
+    return next((f.get("value") or "" for f in parts(item) if f.get("purpose") == key), "")
+
+
+def code_field(item: dict[str, Any]) -> dict[str, Any] | None:
+    return next((f for f in parts(item) if f.get("type") == "OTP"), None)
+
+
+def code_in(entry: Entry, item: dict[str, Any]) -> tuple[str, float]:
+    found = code_field(item)
+    if not found or not found.get("totp"):
+        raise Trouble(f"{entry.name} no tiene códigos 2FA")
+    match = re.search(r"[?&]period=([1-9]\d*)", found.get("value") or "")
+    period = int(match[1]) if match else 30
+    return found["totp"], (time.time() // period + 1) * period
 
 
 # Small pieces
@@ -267,6 +183,10 @@ def site(uri: str) -> str:
     return uri.split("://")[-1].split("/")[0].removeprefix("www.")
 
 
+def kind_of(entry: Entry) -> str:
+    return KINDS.get(entry.kind, entry.kind.replace("_", " ").lower())
+
+
 def matching(entries: list[Entry], query: str) -> list[Entry]:
     """The ones with every word somewhere; first those whose name starts with it."""
     words = plain(query).split()
@@ -274,7 +194,7 @@ def matching(entries: list[Entry], query: str) -> list[Entry]:
         return entries
 
     def text(e: Entry) -> str:
-        return plain(" ".join([e.name, e.user, e.folder, *map(site, e.sites)]))
+        return plain(" ".join([e.name, e.user, *e.tags, *map(site, e.sites)]))
 
     found = [e for e in entries if all(w in text(e) for w in words)]
     start = " ".join(words)
@@ -429,44 +349,6 @@ def options(pairs: list[tuple[str, str]], w: int) -> list[Line]:
     return [(r, "raw") for r in [*rows, row]]
 
 
-def ask_password(term: Screen, title: str, note: str, check: Any) -> bool:
-    """Asks for the master password until `check` accepts it. False if the user leaves."""
-    text, error = "", ""
-    while True:
-        w = min(52, size()[0])
-        dots = "•" * min(len(text), w - 6) + paint("7", " ")
-        term.draw([
-            *[(row, "raw") for row in card(title, note, ["", dots, ""], w)],
-            ("", ""), *options([("Intro", "abrir"), ("Esc", "salir")], w), ("", ""), (error, "33"),
-        ])
-        key = term.press()
-        if key in (ESC, CTRL_C):
-            return False
-        if key == ENTER and text:
-            term.draw([(row, "raw") for row in card(title, note, ["", paint("90", "Abriendo…"), ""], w)])
-            if check(text):
-                return True
-            text, error = "", "Esa no es"
-        elif key in BACKSPACES:
-            text = text[:-1]
-        elif key == ctrl("u"):
-            text = ""
-        else:
-            text += typed(key)
-
-
-def open_vault(term: Screen, vault: Vault) -> bool:
-    info = vault.info()
-    if info["status"] == "unlocked":
-        return True
-    return ask_password(term, "Contraseña maestra", info.get("userEmail") or "", vault.unlock)
-
-
-def allowed(term: Screen, vault: Vault, entry: Entry) -> bool:
-    """Some entries ask for the master password every time."""
-    return not entry.reprompt or ask_password(term, "Contraseña maestra", "la pide esta entrada", vault.unlock)
-
-
 @dataclass
 class Field:
     label: str
@@ -474,7 +356,7 @@ class Field:
     hidden: bool = False
 
 
-def edit_form(term: Screen, title: str, fields: list[Field], folders: list[str], before: list[str], at: int = 0, error: str = "") -> bool:
+def edit_form(term: Screen, title: str, fields: list[Field], tags: list[str], before: list[str], at: int = 0, error: str = "") -> bool:
     """Lets the user fill the fields in. True to save them."""
     cursor = len(fields[at].value)
     leaving = False
@@ -494,8 +376,8 @@ def edit_form(term: Screen, title: str, fields: list[Field], folders: list[str],
                 body.append(f"{paint('90', fit(f.label, 13))} {fit(text, room).rstrip()}")
             body.append("")
         hint = ""
-        if fields[at].label == "Carpeta":
-            hint = "Hay: " + (", ".join(folders) or "ninguna")
+        if fields[at].label == "Etiquetas":
+            hint = "Separadas por comas. Hay: " + (", ".join(tags) or "ninguna")
         elif fields[at].label == "Clave 2FA":
             hint = "La que da la web junto al código QR, para sacar aquí los códigos"
         warning = "Hay cambios sin guardar: Esc otra vez para salir sin ellos" if leaving else error
@@ -540,102 +422,112 @@ def edit_form(term: Screen, title: str, fields: list[Field], folders: list[str],
             f.value, cursor = f.value[:cursor] + text + f.value[cursor:], cursor + len(text)
 
 
-def form_fields(item: dict[str, Any] | None, folder: str, name: str = "") -> list[Field]:
-    login = (item or {}).get("login") or {}
-    uris = login.get("uris") or []
-    fields = [Field("Nombre", (item or {}).get("name") or name)]
-    if item is None or item["type"] == LOGIN:
+def form_fields(item: dict[str, Any] | None, name: str = "") -> list[Field]:
+    old = item or {}
+    fields = [Field("Nombre", old.get("title") or name)]
+    if item is None or item["category"] == LOGIN:
+        urls = sorted(old.get("urls") or [], key=lambda u: not u.get("primary"))
         fields += [
-            Field("Usuario", login.get("username") or ""),
-            Field("Contraseña", login.get("password") or "", hidden=True),
-            Field("Web", uris[0]["uri"] if uris else ""),
-            Field("Clave 2FA", login.get("totp") or "", hidden=True),
+            Field("Usuario", value(old, "USERNAME")),
+            Field("Contraseña", value(old, "PASSWORD"), hidden=True),
+            Field("Web", urls[0].get("href") or "" if urls else ""),
+            Field("Clave 2FA", (code_field(old) or {}).get("value") or "", hidden=True),
         ]
-    fields.append(Field("Carpeta", folder))
-    notes = (item or {}).get("notes") or ""
+    fields.append(Field("Etiquetas", ", ".join(old.get("tags") or [])))
+    notes = value(old, "NOTES")
     if "\n" not in notes:
         # Longer ones are left as they are: this form only has lines.
         fields.append(Field("Notas", notes))
     return fields
 
 
-def apply_form(item: dict[str, Any], fields: list[Field], folders: dict[str, str]) -> dict[str, Any]:
-    """The item with what was written. What the form doesn't show stays as it was."""
-    values = {f.label: f.value if f.hidden else f.value.strip() for f in fields}
-    wanted = values["Carpeta"]
-    folder = next((i for i, n in folders.items() if plain(n) == plain(wanted)), None)
-    if wanted and folder is None:
-        raise WrongFolder(f"No hay ninguna carpeta «{wanted}»")
-    item["name"], item["folderId"] = values["Nombre"], folder
-    if "Notas" in values:
-        item["notes"] = values["Notas"] or None
-    if item["type"] == LOGIN:
-        login = item.setdefault("login", {})
-        login["username"] = values["Usuario"] or None
-        login["password"] = values["Contraseña"] or None
-        login["totp"] = values["Clave 2FA"].strip() or None
-        uris = login.get("uris") or []
-        if values["Web"] != (uris[0]["uri"] if uris else ""):
-            first = [{"match": uris[0].get("match") if uris else None, "uri": values["Web"]}] if values["Web"] else []
-            uris = first + uris[1:]
-        login["uris"] = uris
+def written(fields: list[Field]) -> dict[str, str]:
+    return {f.label: f.value if f.label == "Contraseña" else f.value.strip() for f in fields}
+
+
+def split_tags(text: str) -> list[str]:
+    return [t.strip() for t in text.split(",") if t.strip()]
+
+
+def new_item(values: dict[str, str]) -> dict[str, Any]:
+    item: dict[str, Any] = {
+        "title": values["Nombre"], "category": LOGIN, "tags": split_tags(values["Etiquetas"]),
+        "fields": [
+            {"id": "username", "type": "STRING", "purpose": "USERNAME", "label": "username", "value": values["Usuario"]},
+            {"id": "password", "type": "CONCEALED", "purpose": "PASSWORD", "label": "password", "value": values["Contraseña"]},
+            {"id": "notesPlain", "type": "STRING", "purpose": "NOTES", "label": "notesPlain", "value": values["Notas"]},
+        ],
+    }
+    if values["Web"]:
+        item["urls"] = [{"primary": True, "href": values["Web"]}]
+    if values["Clave 2FA"]:
+        item["fields"].append({"id": "one-time password", "type": "OTP", "label": "one-time password", "value": values["Clave 2FA"]})
     return item
 
 
-def write_entry(term: Screen, vault: Vault, entry: Entry | None, name: str = "") -> str:
+def changes(item: dict[str, Any], before: dict[str, str], after: dict[str, str]) -> tuple[list[str], list[str]]:
+    """What was changed in the form, as `op item edit` wants it: flags and fields."""
+    new = {k: v for k, v in after.items() if v != before[k]}
+    flags = [f"--{flag}={new[label]}" for label, flag in (("Nombre", "title"), ("Web", "url")) if label in new]
+    if "Etiquetas" in new:
+        flags.append(f"--tags={','.join(split_tags(new['Etiquetas']))}")
+    values = [f"{name}={new[label]}" for label, name in (("Usuario", "username"), ("Contraseña", "password"), ("Notas", "notesPlain")) if label in new]
+    if "Clave 2FA" in new:
+        old = code_field(item)
+        # A field is called by its section and its name, with these characters escaped.
+        names = [(old.get("section") or {}).get("label") or "", old.get("label") or old["id"]] if old else ["one-time password"]
+        name = ".".join(re.sub(r"([\\.=])", r"\\\1", n) for n in names if n)
+        values.append(f"{name}[otp]={new['Clave 2FA']}" if new["Clave 2FA"] else f"{name}[delete]")
+    return flags, values
+
+
+def write_entry(term: Screen, vault: Vault, entry: Entry | None, tags: list[str], name: str = "") -> str:
     """Creates an entry, or edits one. Returns what to tell the user."""
-    folders = vault.folders()
-    if entry and not allowed(term, vault, entry):
-        return ""
     old = vault.item(entry) if entry else None
-    fields = form_fields(old, entry.folder if entry else "", name)
+    fields = form_fields(old, name)
     title = f"Editar {entry.name}" if entry else "Entrada nueva"
-    before, at, error = [f.value for f in fields], 0, ""
-    while edit_form(term, title, fields, sorted(folders.values()), before, at, error):
+    first, before, error = written(fields), [f.value for f in fields], ""
+    while edit_form(term, title, fields, tags, before, 0, error):
+        now = written(fields)
+        term.draw([("Guardando…", "36")])
         try:
-            item = apply_form(json.loads(json.dumps(old)) if old else {"type": LOGIN, "login": {}}, fields, folders)
-            if entry:
-                vault.replace(entry.id, item)
-                return f"{item['name']} guardada"
-            vault.create(item)
-            return f"{item['name']} creada"
-        except Locked:
-            if not open_vault(term, vault):
-                return "Sin guardar: la bóveda está cerrada"
-        except WrongFolder as e:
-            error, at = str(e), [f.label for f in fields].index("Carpeta")
+            if entry and old:
+                vault.change(entry, *changes(old, first, now))
+                return f"{now['Nombre']} guardada"
+            vault.create(new_item(now))
+            return f"{now['Nombre']} creada"
         except Trouble as e:
-            error, at = str(e), 0
+            error = str(e)
     return ""
+
+
+NAMES = {"USERNAME": "Usuario", "PASSWORD": "Contraseña", "NOTES": "Notas"}
 
 
 def details(item: dict[str, Any]) -> list[tuple[str, str, bool]]:
     """What an entry has inside: label, value and whether it's hidden at first."""
     rows: list[tuple[str, str, bool]] = []
-    login, pay, who = item.get("login") or {}, item.get("card") or {}, item.get("identity") or {}
-    if item["type"] == LOGIN:
-        rows += [("Usuario", login.get("username") or "", False), ("Contraseña", login.get("password") or "", True)]
-        rows += [("Web", u["uri"], False) for u in login.get("uris") or [] if u.get("uri")]
-    if pay:
-        month, year = pay.get("expMonth") or "", pay.get("expYear") or ""
-        rows += [
-            ("Titular", pay.get("cardholderName") or "", False), ("Número", pay.get("number") or "", True),
-            ("Caduca", f"{month}/{year}" if month or year else "", False), ("CVV", pay.get("code") or "", True),
-        ]
-    rows += [(k, str(v), False) for k, v in who.items() if v]
-    rows += [(f.get("name") or "Campo", str(f.get("value") or ""), f.get("type") == 1) for f in item.get("fields") or []]
-    if item.get("notes"):
-        rows.append(("Notas", item["notes"], False))
+    for f in parts(item):
+        if f.get("type") != "OTP" and f.get("purpose") != "NOTES":
+            hidden = f.get("type") in ("CONCEALED", "CREDIT_CARD_NUMBER", "SSHKEY")
+            rows.append((NAMES.get(f.get("purpose") or "") or f.get("label") or "Campo", str(f.get("value") or ""), hidden))
+    rows += [("Web", u["href"], False) for u in item.get("urls") or [] if u.get("href")]
+    # Notes can be all there is, and then they are the secret.
+    rows.append(("Notas", value(item, "NOTES"), item["category"] == "SECURE_NOTE"))
     return [row for row in rows if row[1]]
 
 
 def main_secret(item: dict[str, Any]) -> tuple[str, str]:
     """What Enter copies, and its name."""
-    if item["type"] == LOGIN:
-        return (item.get("login") or {}).get("password") or "", "Contraseña"
-    if item["type"] == CARD:
-        return (item.get("card") or {}).get("number") or "", "Número"
-    return item.get("notes") or "", "Nota"
+    if item["category"] in (LOGIN, "PASSWORD"):
+        return value(item, "PASSWORD"), "Contraseña"
+    if item["category"] == "CREDIT_CARD":
+        return next((f.get("value") or "" for f in parts(item) if f.get("type") == "CREDIT_CARD_NUMBER" or f["id"] == "ccnum"), ""), "Número"
+    if item["category"] != "SECURE_NOTE":
+        for label, text, hidden in details(item):
+            if hidden:
+                return text, label
+    return value(item, "NOTES"), "Nota"
 
 
 def copy_part(vault: Vault, entry: Entry, part: str) -> str:
@@ -646,48 +538,45 @@ def copy_part(vault: Vault, entry: Entry, part: str) -> str:
         copy(entry.user, secret=False)
         return f"Usuario de {entry.name} copiado"
     if part == "code":
-        if not entry.has_code:
-            raise Trouble(f"{entry.name} no tiene códigos 2FA")
         code, until = vault.code(entry)
         return f"Código de {entry.name} copiado, vale {max(0, int(until - time.time()))} s{copy(code)}"
     text, label = main_secret(vault.item(entry))
     if not text:
         raise Trouble(f"{entry.name} no tiene contraseña" if entry.kind == LOGIN else f"No hay nada que copiar en {entry.name}")
-    done = "copiado" if label == "Número" else "copiada"
-    return f"{label} de {entry.name} {done}{copy(text)}"
+    return f"{label} de {entry.name}: en el portapapeles{copy(text)}"
 
 
-def entry_screen(term: Screen, vault: Vault, entry: Entry, message: Message) -> bool:
+def entry_screen(term: Screen, vault: Vault, entry: Entry, tags: list[str], message: Message) -> bool:
     """One entry, with everything in it. True if it changed."""
-    if not allowed(term, vault, entry):
-        return False
+    term.draw([("Abriendo…", "36")])
     item, shown, sure = vault.item(entry), False, False
-    code, until, last = "", 0.0, time.time()
+    has_code, last = code_field(item) is not None, time.time()
+    code, until = code_in(entry, item) if has_code else ("", 0.0)
     while True:
         w = size()[0]
-        if entry.has_code and time.time() >= until:
-            code, until = vault.code(entry, use=False)
+        if has_code and time.time() >= until:
+            code, until = vault.code(entry)
         body = [""]
         for label, value, hidden in details(item):
             text = "••••••••••" if hidden and not shown else value
             lines = [line[i:i + w - 18] for line in text.splitlines() for i in range(0, max(1, len(line)), w - 18)]
             body += [f"{paint('90', fit(label if not i else '', 13))} {line}" for i, line in enumerate(lines[:12])]
-        if entry.has_code:
+        if has_code:
             left = max(0, int(until - time.time()))
             body.append(f"{paint('90', fit('Código', 13))} {code[:3]} {code[3:]}  {paint('33' if left < 6 else '90', f'{left} s')}")
         body.append("")
         login = entry.kind == LOGIN
         keys = [("Intro", "copiar contraseña" if login else "copiar")]
         keys += [("u", "usuario")] if entry.user else []
-        keys += [("t", "código")] if entry.has_code else []
+        keys += [("t", "código")] if has_code else []
         keys += [("w", "abrir web")] if entry.sites else []
-        keys += [("v", "ocultar" if shown else "ver"), ("e", "editar"), ("f", "quitar favorita" if entry.favorite else "favorita"), ("x", "borrar"), ("Esc", "volver")]
-        note = " · ".join(x for x in (KINDS.get(entry.kind, ""), entry.folder, "★" if entry.favorite else "") if x)
-        said: Line = (f"¿Mandar {entry.name} a la papelera? Pulsa x otra vez", "33") if sure else message.line()
+        keys += [("v", "ocultar" if shown else "ver"), ("e", "editar"), ("f", "quitar favorita" if entry.favorite else "favorita"), ("x", "archivar"), ("Esc", "volver")]
+        note = " · ".join(x for x in (kind_of(entry), ", ".join(entry.tags), "★" if entry.favorite else "") if x)
+        said: Line = (f"¿Archivar {entry.name}? Pulsa x otra vez", "33") if sure else message.line()
         term.draw([*[(row, "raw") for row in card(fit(entry.name, min(width(entry.name), w - 30)), note, body, w)], ("", ""), *options(keys, w), ("", ""), said])
         key = term.press()
         if not key:
-            if time.time() - last > LOCK_AFTER:
+            if time.time() - last > FORGET_AFTER:
                 return False  # forgotten open, with a password in sight
             continue
         was_sure, sure, last = sure, False, time.time()
@@ -705,7 +594,7 @@ def entry_screen(term: Screen, vault: Vault, entry: Entry, message: Message) -> 
             elif key == "v":
                 shown = not shown
             elif key == "e":
-                if said_now := write_entry(term, vault, entry):
+                if said_now := write_entry(term, vault, entry, tags):
                     message.say(said_now)
                     return True
             elif key == "f":
@@ -714,8 +603,8 @@ def entry_screen(term: Screen, vault: Vault, entry: Entry, message: Message) -> 
                 return True
             elif key == "x":
                 if was_sure:
-                    vault.trash(entry)
-                    message.say(f"{entry.name} está en la papelera de Bitwarden")
+                    vault.archive(entry)
+                    message.say(f"{entry.name} está en el archivo de 1Password")
                     return True
                 sure = True
         except Trouble as e:
@@ -731,7 +620,7 @@ def list_lines(found: list[Entry], total: int, query: str, at: int, message: Mes
     user_w = w - 8 - name_w - side_w - 1
     body = [f"{paint('36', '›')} {query}{paint('7', ' ')}" + ("" if query else paint("90", " escribe para buscar")), ""]
     for i, e in enumerate(found[top:top + room], top):
-        side = e.folder or KINDS.get(e.kind, "")
+        side = ", ".join(e.tags) or kind_of(e)
         name, user = fit(e.name, name_w), fit(e.user or (site(e.sites[0]) if e.sites else ""), user_w)
         star = "★" if e.favorite else " "
         right = fit(side, side_w) if side_w else ""
@@ -746,21 +635,23 @@ def list_lines(found: list[Entry], total: int, query: str, at: int, message: Mes
     count = f"{len(found)} de {total}" if query else str(total)
     keys = [
         ("Intro", "copiar contraseña"), ("Ctrl+U", "usuario"), ("Ctrl+T", "código"), ("Ctrl+O", "web"), ("Tab", "ver"),
-        ("Ctrl+N", "nueva"), ("Ctrl+E", "editar"), ("Ctrl+R", "sincronizar"), ("Ctrl+L", "bloquear"), ("Esc", "salir"),
+        ("Ctrl+N", "nueva"), ("Ctrl+E", "editar"), ("Ctrl+R", "actualizar"), ("Ctrl+L", "bloquear"), ("Esc", "salir"),
     ]
     return [*[(row, "raw") for row in card("Contraseñas", count, body, w)], ("", ""), *options(keys, w), ("", ""), message.line()]
+
+
+def all_tags(entries: list[Entry]) -> list[str]:
+    return sorted({t for e in entries for t in e.tags}, key=plain)
 
 
 def menu(query: str = "", new: bool = False) -> int:
     vault, message = Vault(), Message()
     with Screen() as term:
-        if not open_vault(term, vault):
-            return 0
-        term.draw([("Abriendo…", "36")])
-        vault.refresh()
-        if new:
-            message.say(write_entry(term, vault, None))
+        term.draw([("Abriendo…", "36"), ("Si 1Password pide permiso, dáselo", "90")])
         entries, at = vault.entries(), 0
+        if new:
+            message.say(write_entry(term, vault, None, all_tags(entries)))
+            entries = vault.entries()
         while True:
             found = matching(entries, query)
             at = max(0, min(at, len(found) - 1))
@@ -781,41 +672,35 @@ def menu(query: str = "", new: bool = False) -> int:
                 elif key in BACKSPACES:
                     query, at = query[:-1], 0
                 elif key == ctrl("n"):
-                    message.say(write_entry(term, vault, None, query if not found else ""))
+                    message.say(write_entry(term, vault, None, all_tags(entries), query if not found else ""))
                     entries = vault.entries()
                 elif key == ctrl("r"):
-                    term.draw([("Sincronizando…", "36")])
-                    vault.sync()
-                    entries = vault.entries()
+                    term.draw([("Actualizando…", "36")])
+                    entries = vault.entries(fresh=True)
                     message.say("Al día")
                 elif key == ctrl("l"):
                     vault.lock()
                     return 0
                 elif entry and key in (TAB, RIGHT):
-                    if entry_screen(term, vault, entry, message):
+                    if entry_screen(term, vault, entry, all_tags(entries), message):
                         entries = vault.entries()
                 elif entry and key == ENTER:
-                    if allowed(term, vault, entry):
-                        message.say(copy_part(vault, entry, ""))
+                    message.say(copy_part(vault, entry, ""))
                 elif entry and key == ctrl("u"):
                     message.say(copy_part(vault, entry, "user"))
                 elif entry and key == ctrl("t"):
-                    if allowed(term, vault, entry):
-                        message.say(copy_part(vault, entry, "code"))
+                    message.say(copy_part(vault, entry, "code"))
                 elif entry and key == ctrl("o"):
                     if not entry.sites:
                         raise Trouble(f"{entry.name} no tiene web")
                     open_site(entry.sites[0])
                     message.say(f"Abriendo {site(entry.sites[0])}")
                 elif entry and key == ctrl("e"):
-                    if said := write_entry(term, vault, entry):
+                    if said := write_entry(term, vault, entry, all_tags(entries)):
                         message.say(said)
                         entries = vault.entries()
                 elif text := typed(key):
                     query, at = query + text, 0
-            except Locked:
-                if not open_vault(term, vault):
-                    return 0
             except Trouble as e:
                 message.say(str(e))
 
@@ -831,49 +716,15 @@ def problem(text: str) -> None:
     print(f"  {warn('!')} {text}", file=sys.stderr)
 
 
-def account(vault: Vault) -> int:
-    """The first time, or to change account."""
-    print(f"\n  {bold('keys')}  {dim('tu cuenta de Bitwarden')}\n")
-    if not sys.stdin.isatty():
-        problem("Hay que hacerlo en una terminal")
-        return 1
-    print(f"  {dim('Dónde está la cuenta: lo dice la web de Bitwarden al entrar.')}")
-    where = input(f"  {accent('1')} bitwarden.com   {accent('2')} bitwarden.eu   [1]: ").strip() or "1"
-    server = {"1": "https://vault.bitwarden.com", "2": "https://vault.bitwarden.eu"}.get(where, where)
-    if not server.startswith("https://"):
-        problem("Escribe 1 o 2")
-        return 1
-    print(f"\n  {dim('Ahora el programa de Bitwarden te pide el correo, la contraseña maestra y el código, si toca.')}\n")
-    if not vault.sign_in(server):
-        print()
-        problem(f"No se ha podido entrar. Para repetirlo: {bold('keys cuenta')}\n")
-        return 1
-    print()
-    ok(f"Lista. {bold('keys')} abre el menú\n")
-    return 0
-
-
-def unlock_here(vault: Vault) -> bool:
-    if vault.status() == "unlocked":
-        return True
-    if not (sys.stdin.isatty() and sys.stdout.isatty()):
-        raise Trouble("La bóveda está cerrada: ábrela con «keys»")
-    with Screen() as term:
-        return open_vault(term, vault)
-
-
 def quick(name: str, part: str) -> int:
     """`keys github`: copies it if there's no doubt, otherwise opens the menu."""
     vault = Vault()
-    if not unlock_here(vault):
-        return 1
-    vault.refresh()
     found = matching(vault.entries(), name)
     exact = [e for e in found if plain(e.name) == plain(name)]
     chosen = exact if len(exact) == 1 else found
     if not chosen:
         raise Trouble(f"No hay nada con «{name}»")
-    if len(chosen) > 1 or chosen[0].reprompt:
+    if len(chosen) > 1:
         if sys.stdin.isatty() and sys.stdout.isatty():
             return menu(name)
         raise Trouble(f"Hay varias con «{name}»: {', '.join(e.name for e in chosen[:6])}")
@@ -884,12 +735,9 @@ def quick(name: str, part: str) -> int:
 def main(argv: list[str]) -> int:
     if argv == ["--clear"]:
         return clear_later()
-    if argv == ["--serve"]:
-        return Vault().serve()
     if argv and argv[0] in ("-h", "--help", "help"):
         print(USAGE)
         return 0
-    vault = Vault()
     word = plain(argv[0]) if argv else ""
     if word == "generar" and len(argv) <= 2:
         length = argv[1] if len(argv) == 2 else "20"
@@ -897,21 +745,9 @@ def main(argv: list[str]) -> int:
             raise Trouble("El largo tiene que ser entre 5 y 128")
         ok(f"Contraseña de {length} caracteres copiada{copy(generate(int(length)))}")
         return 0
-    if word == "cuenta" and len(argv) == 1:
-        return account(vault)
-    try:
-        vault.status()
-    except NoAccount:
-        return account(vault)
     if word == "bloquear" and len(argv) == 1:
-        vault.lock()
-        ok("Bóveda cerrada")
-        return 0
-    if word == "sync" and len(argv) == 1:
-        if not unlock_here(vault):
-            return 1
-        vault.sync()
-        ok("Al día")
+        Vault().lock()
+        ok("1Password cerrado en esta terminal")
         return 0
     if not argv or word in ("nueva", "nuevo") and len(argv) == 1:
         if sys.stdin.isatty() and sys.stdout.isatty():
@@ -926,10 +762,10 @@ if __name__ == "__main__":
     try:
         sys.exit(main(sys.argv[1:]))
     except NoAccount:
-        problem("No hay ninguna cuenta puesta: ejecuta «keys cuenta»")
+        problem(NO_ACCOUNT)
         sys.exit(1)
     except (Trouble, Locked) as e:
-        problem(str(e) or "La bóveda se ha cerrado")
+        problem(str(e) or "1Password está cerrado en esta terminal: ábrelo con «keys»")
         sys.exit(1)
     except (KeyboardInterrupt, EOFError):
         print()
