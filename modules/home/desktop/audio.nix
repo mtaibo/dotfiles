@@ -1,11 +1,8 @@
 { config, lib, pkgs, ... }:
 let
-  c = config.lib.stylix.colors;
+  i = config.dotfiles.icons.glyph;
   # Same size and corners as the Bluetooth popup (bluetooth.nix).
   width = 380;
-  # Icons built via JSON escapes so PUA Nerd Font glyphs never get stripped.
-  volHigh = builtins.fromJSON ''"\udb81\udd7e"'';
-  volMuted = builtins.fromJSON ''"\udb81\udf5f"'';
 
   # Everything the popup shows, as JSON, polled while it's open: the volume
   # of the output in use, active playback streams (per-app volume and mute),
@@ -63,6 +60,10 @@ let
         | def devices($class; $active): map(select(.type == "PipeWire:Interface:Node"
             and .info.props."media.class"? == $class)
             | {id, desc: (.info.props."node.description" // .info.props."node.name"),
+               icon: (if $class == "Audio/Source" then "${i.mic}"
+                 elif (.info.props."node.name" // "" | test("^bluez")) then "${i.headphones}"
+                 elif (.info.props."node.name" // "" | test("hdmi")) then "${i.desktop}"
+                 else "${i.speaker}" end),
                active: (.info.props."node.name" == $active)});
           def clean_app($p; $bin; $pid):
             ($names[$pid | tostring] // (
@@ -75,15 +76,15 @@ let
           def app_icon($name; $bin; $raw; $role):
             ([$name, $bin, $raw] | join(" ") | ascii_downcase) as $s
             | ($role | ascii_downcase) as $r
-            | if ($s | test("firefox")) then "\udb80\ude39"
-              elif ($s | test("cider|spotify|music|rhythmbox|audacious")) or ($r == "music") then "\udb81\udf5a"
-              elif ($s | test("discord|vesktop|webcord|teamspeak")) then "\udb81\ude6f"
-              elif ($s | test("minecraft|lwjgl|prismlauncher")) then "\udb80\udf72"
-              elif ($s | test("steam")) then "\udb81\udcd3"
-              elif ($r == "game") or ($s | test("wine|proton|openal|fmod|\\.exe|\\.x86_64|game")) then "\udb80\ude97"
-              elif ($s | test("mpv|vlc|obs|celluloid|video")) or ($r == "video") then "\udb81\udd67"
-              elif ($s | test("chrom|brave|vivaldi|zen")) then "\udb81\udd9f"
-              else "\udb81\udcc3" end;
+            | if ($s | test("firefox")) then "${i.globe}"
+              elif ($s | test("cider|spotify|music|rhythmbox|audacious")) or ($r == "music") then "${i.music}"
+              elif ($s | test("discord|vesktop|webcord|teamspeak")) then "${i.chat}"
+              elif ($s | test("minecraft|lwjgl|prismlauncher")) then "${i.minecraft}"
+              elif ($s | test("steam")) then "${i.gamepad}"
+              elif ($r == "game") or ($s | test("wine|proton|openal|fmod|\\.exe|\\.x86_64|game")) then "${i.gamepad}"
+              elif ($s | test("mpv|vlc|obs|celluloid|video")) or ($r == "video") then "${i.film}"
+              elif ($s | test("chrom|brave|vivaldi|zen")) then "${i.globe}"
+              else "${i.volume-2}" end;
           {
             $lang,
             volume: ($vol | capture("(?<v>[0-9.]+)").v | tonumber * 100 | round),
@@ -180,227 +181,84 @@ in {
       (eventbox :onclick "${popup}/bin/audio-popup close" (box)))
 
     (defwidget audio-device [dev]
-      (button :class "audio-device ''${dev.active ? "active" : ""}"
+      (button :class "row ''${dev.active ? "active" : ""}"
         :onclick "${ctl}/bin/audio-ctl default ''${dev.id}"
-        (label :xalign 0 :text {dev.desc} :limit-width 34 :show-truncated true)))
+        (box :orientation "h" :space-evenly false :spacing 12
+          (label :class "row-icon" :text {dev.icon})
+          (label :class "row-name" :xalign 0 :hexpand true :text {dev.desc} :limit-width 32 :show-truncated true)
+          (label :class "audio-check" :visible {dev.active} :text "${i.checkmark}"))))
+
+    ; A mute button, a slider and the percentage: the whole volume or an app's.
+    (defwidget audio-volume [id volume muted]
+      (box :class "audio-volume ''${muted ? "muted" : ""}" :orientation "h" :space-evenly false :spacing 8
+        (button :class "round audio-mute" :onclick "${ctl}/bin/audio-ctl mute ''${id}"
+          {muted ? "${i.volume-off}" : "${i.volume-2}"})
+        (scale :class "slider" :hexpand true :min 0 :max 101 :round-digits 0
+          :value volume
+          :onchange "${pkgs.wireplumber}/bin/wpctl set-volume -l 1 ''${id} {}%")
+        (label :class "audio-percent" :xalign 1 :text "''${volume}%")))
 
     (defwidget audio-app [app]
-      (box :class "audio-app ''${app.muted ? "muted" : ""}" :orientation "v" :space-evenly false :spacing 4
-        (box :class "audio-app-head" :orientation "h" :space-evenly false :spacing 8
-          (label :class "audio-app-icon" :valign "start" :text {app.icon})
-          (box :orientation "v" :space-evenly false :hexpand true :spacing 1
-            (label :class "audio-app-name" :xalign 0 :text {app.name} :limit-width 32 :show-truncated true)
-            (label :class "audio-app-media" :xalign 0 :visible {app.media != ""}
-              :text {app.media} :limit-width 38 :show-truncated true)))
-        (box :class "audio-app-row" :orientation "h" :space-evenly false :spacing 8
-          (button :class "audio-app-mute" :onclick "${ctl}/bin/audio-ctl mute ''${app.id}"
-            (label :text {app.muted ? "${volMuted}" : "${volHigh}"}))
-          (scale :class "audio-slider audio-app-slider" :hexpand true :min 0 :max 101 :round-digits 0
-            :value {app.volume}
-            :onchange "${pkgs.wireplumber}/bin/wpctl set-volume -l 1 ''${app.id} {}%")
-          (label :class "audio-app-percent" :xalign 1 :text "''${app.volume}%"))))
+      (box :class "audio-app" :orientation "v" :space-evenly false
+        (box :orientation "h" :space-evenly false :spacing 12
+          (label :class "row-icon" :text {app.icon})
+          (box :orientation "v" :space-evenly false :hexpand true :valign "center"
+            (label :class "row-name" :xalign 0 :text {app.name} :limit-width 32 :show-truncated true)
+            (label :class "row-sub" :xalign 0 :visible {app.media != ""}
+              :text {app.media} :limit-width 40 :show-truncated true)))
+        (audio-volume :id {app.id} :volume {app.volume} :muted {app.muted})))
 
     (defwidget audio []
-      (box :class "audio" :orientation "v" :space-evenly false :spacing 8
-        (box :class "audio-volume ''${audio.muted ? "muted" : ""}" :orientation "h" :space-evenly false :spacing 10
-          (button :class "audio-mute" :onclick "${ctl}/bin/audio-ctl mute @DEFAULT_AUDIO_SINK@"
-            (label :text {audio.muted ? "${volMuted}" : "${volHigh}"}))
-          (scale :class "audio-slider" :hexpand true :min 0 :max 101 :round-digits 0
-            :value {audio.volume}
-            :onchange "${pkgs.wireplumber}/bin/wpctl set-volume -l 1 @DEFAULT_AUDIO_SINK@ {}%")
-          (label :class "audio-percent" :xalign 1 :text "''${audio.volume}%"))
-        (box :class "audio-apps" :orientation "v" :space-evenly false :spacing 6
-          :visible {arraylength(audio.apps) > 0}
-          (label :class "audio-section" :xalign 0 :text {audio.lang == "en" ? "Applications" : "Aplicaciones"})
-          (box :orientation "v" :space-evenly false :spacing 6
-            (for app in {audio.apps} (audio-app :app app))))
-        (label :class "audio-section" :xalign 0 :text {audio.lang == "en" ? "Output" : "Salida"})
-        (box :orientation "v" :space-evenly false :spacing 6
+      (box :class "audio" :orientation "v" :space-evenly false
+        (audio-volume :id "@DEFAULT_AUDIO_SINK@" :volume {audio.volume} :muted {audio.muted})
+        (box :orientation "v" :space-evenly false :visible {arraylength(audio.apps) > 0}
+          (label :class "section" :xalign 0 :text {audio.lang == "en" ? "Applications" : "Aplicaciones"})
+          (for app in {audio.apps} (audio-app :app app)))
+        (label :class "section" :xalign 0 :text {audio.lang == "en" ? "Output" : "Salida"})
+        (box :orientation "v" :space-evenly false :spacing 2
           (for dev in {audio.outputs} (audio-device :dev dev)))
-        (label :class "audio-section" :xalign 0 :text {audio.lang == "en" ? "Input" : "Entrada"})
-        (box :orientation "v" :space-evenly false :spacing 6
+        (label :class "section" :xalign 0 :text {audio.lang == "en" ? "Input" : "Entrada"})
+        (box :orientation "v" :space-evenly false :spacing 2
           (for dev in {audio.inputs} (audio-device :dev dev)))))
   '';
 
   xdg.configFile."eww/eww.scss".text = lib.mkAfter ''
 
-    // The volume popup: unified frosted-glass card with a capsule slider,
-    // per-application stream mixers and pill device selectors.
     .audio {
       @extend %popup-card;
     }
 
     .audio-volume {
-      background-color: rgba(255, 255, 255, 0.08);
-      border: 1px solid rgba(255, 255, 255, 0.10);
-      border-radius: 999px;
-      padding: 6px 14px 6px 8px;
+      padding: 0 10px 0 2px;
     }
 
     .audio-mute {
-      font-size: 18px;
-      min-width: 32px;
-      min-height: 32px;
-      border-radius: 999px;
-      color: $accent;
-      transition: background-color 130ms ease;
-    }
-
-    .audio-mute:hover {
-      background-color: rgba(255, 255, 255, 0.12);
-    }
-
-    .audio-volume.muted .audio-mute {
-      color: ${c.withHashtag.base08};
-    }
-
-    .audio-volume.muted .audio-slider highlight {
-      background-color: rgba(190, 190, 200, 0.35);
-    }
-
-    .audio-volume.muted .audio-percent {
-      color: rgba(190, 190, 200, 0.50);
-    }
-
-    .audio-slider trough {
-      min-height: 6px;
-      border-radius: 999px;
-      background-color: rgba(255, 255, 255, 0.16);
-    }
-
-    .audio-slider highlight {
-      border-radius: 999px;
-      background-color: $accent;
-    }
-
-    .audio-slider slider {
-      min-width: 16px;
-      min-height: 16px;
-      margin: -5px;
-      border-radius: 999px;
-      background-color: #ffffff;
-      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.40);
+      font-size: 15px;
+      color: $label;
     }
 
     .audio-percent {
       font-size: 13px;
-      font-weight: 600;
-      min-width: 40px;
-      color: rgba(235, 235, 242, 0.85);
+      min-width: 42px;
+      color: $label-2;
     }
 
-    .audio-section {
-      font-size: 12px;
-      font-weight: 600;
-      color: rgba(190, 190, 200, 0.72);
-      padding: 6px 6px 0;
+    .audio-volume.muted .audio-mute,
+    .audio-volume.muted .audio-percent {
+      color: $label-3;
     }
 
     .audio-app {
-      background-color: rgba(255, 255, 255, 0.06);
-      border: 1px solid rgba(255, 255, 255, 0.09);
-      border-radius: 16px;
-      padding: 8px 12px 6px 10px;
-      transition: background-color 130ms ease, border-color 130ms ease;
+      padding: 6px 0 4px;
     }
 
-    .audio-app:hover {
-      background-color: rgba(255, 255, 255, 0.09);
-      border-color: rgba(255, 255, 255, 0.14);
+    .audio-app .row-icon {
+      margin-left: 10px;
     }
 
-    .audio-app-head {
-      padding: 0 2px;
-    }
-
-    .audio-app-icon {
-      font-size: 16px;
-      min-width: 18px;
-      margin-top: 1px;
+    .audio-check {
+      font-size: 13px;
       color: $accent;
-    }
-
-    .audio-app-name {
-      font-size: 13px;
-      font-weight: 600;
-      color: #f2f2f7;
-    }
-
-    .audio-app-media {
-      font-size: 11px;
-      font-weight: 500;
-      color: rgba(190, 190, 200, 0.68);
-    }
-
-    .audio-app-mute {
-      font-size: 15px;
-      min-width: 26px;
-      min-height: 26px;
-      border-radius: 999px;
-      color: rgba(235, 235, 242, 0.86);
-      transition: background-color 130ms ease, color 130ms ease;
-    }
-
-    .audio-app-mute:hover {
-      background-color: rgba(255, 255, 255, 0.12);
-      color: #ffffff;
-    }
-
-    .audio-app-slider trough {
-      min-height: 5px;
-    }
-
-    .audio-app-slider slider {
-      min-width: 14px;
-      min-height: 14px;
-      margin: -4px;
-    }
-
-    .audio-app-percent {
-      font-size: 12px;
-      font-weight: 600;
-      min-width: 36px;
-      color: rgba(235, 235, 242, 0.80);
-    }
-
-    .audio-app.muted .audio-app-mute {
-      color: ${c.withHashtag.base08};
-    }
-
-    .audio-app.muted .audio-app-icon {
-      color: rgba(190, 190, 200, 0.45);
-    }
-
-    .audio-app.muted .audio-app-name {
-      color: rgba(190, 190, 200, 0.65);
-    }
-
-    .audio-app.muted .audio-app-percent {
-      color: rgba(190, 190, 200, 0.45);
-    }
-
-    .audio-app.muted .audio-app-slider highlight {
-      background-color: rgba(190, 190, 200, 0.35);
-    }
-
-    .audio-device {
-      padding: 8px 14px;
-      border-radius: 999px;
-      font-size: 13px;
-      font-weight: 500;
-      color: rgba(242, 242, 247, 0.92);
-      transition: background-color 130ms ease, color 130ms ease;
-    }
-
-    .audio-device:hover {
-      background-color: rgba(255, 255, 255, 0.10);
-    }
-
-    .audio-device.active {
-      color: #161618;
-      font-weight: 600;
-      background-color: $accent;
-      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35);
     }
   '';
 

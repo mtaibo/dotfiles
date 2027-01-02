@@ -42,7 +42,6 @@ let
       es: {motherboard: "Placa y ventiladores", gpu: "Gráfica", dram: "RAM", keyboard: "Teclado", mouse: "Ratón"},
       en: {motherboard: "Board and fans", gpu: "Graphics card", dram: "RAM", keyboard: "Keyboard", mouse: "Mouse"}
     } as $labels
-    | {motherboard: "󰈐", gpu: "󰢮", dram: "󰍛", keyboard: "󰌌", mouse: "󰍽"} as $icons
     | {motherboard: 0, gpu: 1, dram: 2, keyboard: 3, mouse: 4} as $order
     | {
         on: $cfg.on,
@@ -53,7 +52,6 @@ let
           | {
               key, name,
               label: ($labels[$lang][$x.key] // $x.name),
-              icon: ($icons[$x.key] // "󰌵"),
               on: ($s.on != false),
               own: (($s.color // "") != ""),
               color: (if ($s.color // "") != "" then $s.color else $cfg.color end)

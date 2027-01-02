@@ -2,12 +2,14 @@
   imports = [
     ./audio.nix
     ./bluetooth.nix
+    ./calendar.nix
     ./cheatsheet.nix
     ./cider.nix
     ./dunst.nix
     ./eww.nix
     ./hyprland.nix
     ./hyprlock.nix
+    ./icons.nix
     ./language.nix
     ./leds.nix
     ./mouse.nix

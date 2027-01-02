@@ -1,0 +1,33 @@
+--- a/src/modules/sni/item.cpp
++++ b/src/modules/sni/item.cpp
+@@ -348,9 +348,28 @@
+   return Glib::RefPtr<Gdk::Pixbuf>{};
+ }
+ 
++// The icon set for the app in "icons", by its id, tooltip or title. Looked up on every draw: the
++// app's own icon would replace it on its first update otherwise.
++static Glib::RefPtr<Gdk::Pixbuf> configuredIcon(std::initializer_list<Glib::ustring> names,
++                                                int size) {
++  for (const auto& name : names) {
++    for (const auto& key : {name, name.lowercase()}) {
++      auto path = IconManager::instance().getIconForApp(key);
++      if (!path.empty() && std::filesystem::exists(path)) {
++        return Gdk::Pixbuf::create_from_file(path, size, size);
++      }
++    }
++  }
++  return {};
++}
++
+ void Item::updateImage() {
+-  auto pixbuf = getIconPixbuf();
+-  auto scaled_icon_size = getScaledIconSize();
++  int scaled_icon_size = getScaledIconSize();
++  auto pixbuf = configuredIcon({id, tooltip.text, title}, scaled_icon_size);
++  if (!pixbuf) {
++    event_box.hide();
++    return;
++  }
+ 
+   // If the loaded icon is not square, assume that the icon height should match the
+   // requested icon size, but the width is allowed to be different. As such, if the

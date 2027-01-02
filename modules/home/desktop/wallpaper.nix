@@ -12,7 +12,7 @@ let
 
   # wallpaper next|prev|random|pick|restore|set FILE
   # Draws with swww (a circle growing from the cursor), recolours the terminal,
-  # bar, popups and picker from the wallpaper with matugen, and records the
+  # cheatsheet and picker from the wallpaper with matugen, and records the
   # choice in ${userCurrent}, which hyprlock reads (and SDDM too, for
   # ${walls.owner}).
   wallpaper = pkgs.writeShellApplication {
@@ -49,13 +49,11 @@ let
           --transition-duration 1.2 --transition-fps 144
       }
 
-      # Writes the accent colours for kitty, rofi (the cheatsheet), eww, cider
-      # and the bar, then makes every open kitty and waybar of this user reload
-      # so they change right away.
+      # Writes the accent colours for kitty, rofi (the cheatsheet) and cider,
+      # then makes every open kitty of this user reload so it changes right away.
       recolour() {
         matugen image "$1" --quiet
         pkill -u "$(id -u)" -USR1 -x .kitty-wrapped || true
-        pkill -u "$(id -u)" -USR2 -x .waybar-wrapped || true
       }
 
       set_wallpaper() {
@@ -179,10 +177,10 @@ in {
 
   # matugen turns the wallpaper into a Material You palette. Its accent tones
   # replace the terminal's blue, magenta and cyan (so `ls`, the prompt and
-  # fastfetch take the wallpaper's colour) and give the picker its accent; the
-  # bar also takes its dark surface tones for the islands. Red, green and
-  # yellow keep their meaning (errors, git diff, warnings) and the terminal's
-  # greys stay Stylix's so text stays readable.
+  # fastfetch take the wallpaper's colour) and give the picker its accent. Red,
+  # green and yellow keep their meaning (errors, git diff, warnings) and the
+  # terminal's greys stay Stylix's so text stays readable. The bar and its
+  # popups don't follow it: they keep the palette's blue, like TPCloud.
   xdg.configFile = {
     "matugen/config.toml".source = (pkgs.formats.toml { }).generate "matugen.toml" {
       config = { };
@@ -194,14 +192,6 @@ in {
         rofi = {
           input_path = "${config.xdg.configHome}/matugen/templates/rofi.rasi";
           output_path = "${config.xdg.configHome}/rofi/matugen-colors.rasi";
-        };
-        eww = {
-          input_path = "${config.xdg.configHome}/matugen/templates/eww.scss";
-          output_path = "${config.xdg.configHome}/eww/colors.scss";
-        };
-        waybar = {
-          input_path = "${config.xdg.configHome}/matugen/templates/waybar.css";
-          output_path = "${config.xdg.configHome}/waybar/matugen-colors.css";
         };
         cider = {
           input_path = "${config.xdg.configHome}/matugen/templates/cider-accent";
@@ -222,19 +212,6 @@ in {
       * { accent: {{colors.primary.default.hex}}; }
     '';
     "matugen/templates/cider-accent".text = "{{colors.primary.default.hex}}";
-    "matugen/templates/eww.scss".text = ''
-      $accent: {{colors.primary.default.hex}};
-      $text: {{colors.secondary.default.hex}};
-      $muted: {{colors.outline.default.hex}};
-    '';
-    "matugen/templates/waybar.css".text = ''
-      @define-color accent {{colors.primary.default.hex}};
-      @define-color accent_fixed {{colors.primary_fixed.default.hex}};
-      @define-color surface {{colors.surface.default.hex}};
-      @define-color island {{colors.surface_container.default.hex}};
-      @define-color text {{colors.secondary.default.hex}};
-      @define-color muted {{colors.outline.default.hex}};
-    '';
   };
 
   # Loaded after Stylix's colours so the wallpaper's accents win; `globinclude`

@@ -177,7 +177,7 @@ let
 
   fortniteIcon = pkgs.writeShellApplication {
     name = "fortnite-icon";
-    runtimeInputs = with pkgs; [ coreutils gnugrep gnused jq icoutils procps ];
+    runtimeInputs = with pkgs; [ coreutils gnugrep gnused jq icoutils ];
     text = ''
       installed="''${XDG_CONFIG_HOME:-$HOME/.config}/heroic/legendaryConfig/legendary/installed.json"
       dir=$(jq -r '.Fortnite.install_path // empty' "$installed" 2>/dev/null || true)
@@ -192,8 +192,6 @@ let
       wrestool -x --raw -t 3 -n "$name" "$exe" > "$tmp"
       if [ "$(head -c 4 "$tmp" | tail -c 3)" = PNG ]; then
         mv "$tmp" "$icon"
-        uid=$(id -u)
-        pkill -u "$uid" -USR2 -x .waybar-wrapped || pkill -u "$uid" -USR2 -x waybar || true
       else
         rm -f "$tmp"
       fi

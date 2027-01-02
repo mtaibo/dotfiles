@@ -5,17 +5,26 @@ let
   # Only where the system drives the LEDs (hosts/desktop/rgb.nix).
   hasRgb = osConfig != null && osConfig.systemd.services ? rgb-color;
   rgbSet = "/run/current-system/sw/bin/rgb-set";
-  accentCss = "${config.xdg.configHome}/waybar/matugen-colors.css";
+  # The wallpaper's colour, written by matugen (wallpaper.nix).
+  accentFile = "${config.xdg.configHome}/cider/accent";
+  i = config.dotfiles.icons.glyph;
+  deviceIcons = {
+    motherboard = i.fan;
+    gpu = i.gpu;
+    dram = i.ram;
+    keyboard = i.keyboard;
+    mouse = i.mouse;
+  };
 
   # `rgb-set` plus "accent" as a colour: the wallpaper's (wallpaper.nix).
   set = pkgs.writeShellApplication {
     name = "leds-set";
-    runtimeInputs = with pkgs; [ gnugrep ];
+    runtimeInputs = [ pkgs.coreutils ];
     text = ''
       args=()
       for a in "$@"; do
         if [ "$a" = accent ]; then
-          a=$(grep -o '@define-color accent #[0-9A-Fa-f]\{6\}' ${accentCss} | grep -o '[0-9A-Fa-f]\{6\}$')
+          a=$(tr -d '#[:space:]' < ${accentFile})
         fi
         args+=("$a")
       done
@@ -54,6 +63,7 @@ in lib.mkIf hasRgb {
     (defpoll leds :interval "1s" :run-while leds_open
       :initial "{\"on\":true,\"color\":\"FFFFFF\",\"lang\":\"es\",\"devices\":[]}"
       "${rgbSet} status")
+    (defvar led_icons "${lib.escape [ "\"" ] (builtins.toJSON deviceIcons)}")
     (defvar led_swatches "${lib.escape [ "\"" ] (builtins.toJSON swatches)}")
 
     (defwindow leds
@@ -83,96 +93,76 @@ in lib.mkIf hasRgb {
               :style "background-color: #''${s};"
               :onclick "${set}/bin/leds-set ''${target} ''${s}" ""))
           (button :class "led-swatch led-accent" :tooltip {leds.lang == "en" ? "Wallpaper colour" : "Color del fondo"}
-            :onclick "${set}/bin/leds-set ''${target} accent" "󰸉"))
+            :onclick "${set}/bin/leds-set ''${target} accent" "${i.photo}"))
         (scale :class "led-hue" :min 0 :max 360 :round-digits 0
           :onchange "${set}/bin/leds-set ''${target} hue:{}")))
 
     (defwidget led-device [d]
       (box :class "led-device ''${leds_edit == d.key ? "open" : ""}" :orientation "v" :space-evenly false
-        (box :orientation "h" :space-evenly false :spacing 6
-          (button :class "led-device-main" :hexpand true
+        (box :class "led-row" :orientation "h" :space-evenly false :spacing 8
+          (button :class "row" :hexpand true
             :onclick "${pkgs.eww}/bin/eww update leds_edit=''${leds_edit == d.key ? "" : d.key}"
             (box :orientation "h" :space-evenly false :spacing 12
-              (label :class "led-icon" :text {d.icon})
+              (label :class "row-icon" :text {led_icons[d.key] ?: "${i.lightbulb}"})
               (box :orientation "v" :space-evenly false :hexpand true :valign "center"
-                (label :class "led-name" :xalign 0 :text {d.label})
-                (label :class "led-sub" :xalign 0
+                (label :class "row-name" :xalign 0 :text {d.label})
+                (label :class "row-sub" :xalign 0
                   :text {!d.on ? (leds.lang == "en" ? "Off" : "Apagado") : d.own ? (leds.lang == "en" ? "Own colour" : "Color propio") : (leds.lang == "en" ? "General colour" : "Color general")}))
               (box :class "led-dot" :valign "center"
                 :style "background-color: ''${d.on && leds.on ? "#" + d.color : "transparent"};")))
-          (button :class "led-toggle ''${d.on ? "on" : ""}" :valign "center"
-            :tooltip {d.on ? (leds.lang == "en" ? "Turn off" : "Apagar") : (leds.lang == "en" ? "Turn on" : "Encender")}
-            :onclick "${set}/bin/leds-set device ''${d.key} toggle" "󰐥"))
+          (button :class "switch ''${d.on && leds.on ? "on" : ""}" :valign "center"
+            :onclick "${set}/bin/leds-set device ''${d.key} toggle"
+            (box :class "knob" :halign {d.on && leds.on ? "end" : "start"})))
         (revealer :reveal {leds_edit == d.key} :transition "slidedown" :duration "180ms"
           (box :class "led-device-edit" :orientation "v" :space-evenly false :spacing 10
             (led-palette :target "device ''${d.key} color" :current {d.own ? d.color : ""})
-            (button :class "led-follow ''${d.own ? "" : "active"}" :halign "start"
+            (button :class "pill" :halign "start" :visible {d.own}
               :onclick "${set}/bin/leds-set device ''${d.key} color general"
-              {leds.lang == "en" ? "󰑓  Same as general" : "󰑓  Igual que el general"})))))
+              {leds.lang == "en" ? "Same as general" : "Igual que el general"})))))
 
     (defwidget leds []
-      (box :class "leds ''${leds.on ? "" : "all-off"}" :orientation "v" :space-evenly false :spacing 8
-        (box :orientation "h" :space-evenly false :spacing 10
-          (box :class "led-preview" :valign "center"
-            :style "background-color: ''${leds.on ? "#" + leds.color : "transparent"};")
-          (label :class "leds-title" :xalign 0 :hexpand true :text "LEDs")
-          (button :class "led-toggle big ''${leds.on ? "on" : ""}"
-            :tooltip {leds.on ? (leds.lang == "en" ? "Turn everything off" : "Apagar todo") : (leds.lang == "en" ? "Turn everything on" : "Encender todo")}
-            :onclick "${set}/bin/leds-set power toggle" "󰐥"))
-        (label :class "leds-section" :xalign 0 :text {leds.lang == "en" ? "General colour" : "Color general"})
+      (box :class "leds ''${leds.on ? "" : "all-off"}" :orientation "v" :space-evenly false
+        (popup-header :icon {leds.on ? "${i.lightbulb}" : "${i.lightbulb-off}"} :title "LEDs"
+          :sub {leds.on ? (leds.lang == "en" ? "On" : "Encendidos") : (leds.lang == "en" ? "Off" : "Apagados")}
+          :on {leds.on} :tint {leds.on ? "color: #" + leds.color + ";" : ""}
+          :onclick "${set}/bin/leds-set power toggle")
+        (label :class "section" :xalign 0 :text {leds.lang == "en" ? "General colour" : "Color general"})
         (led-palette :target "color" :current {leds.color})
-        (label :class "leds-section" :xalign 0 :text {leds.lang == "en" ? "Devices" : "Dispositivos"})
-        (for d in {leds.devices} (led-device :d d))))
+        (label :class "section" :xalign 0 :text {leds.lang == "en" ? "Devices" : "Dispositivos"})
+        (box :orientation "v" :space-evenly false :spacing 2
+          (for d in {leds.devices} (led-device :d d)))))
   '';
 
   xdg.configFile."eww/eww.scss".text = lib.mkAfter ''
 
-    // The LED popup: unified frosted-glass card with pill controls and swatches.
     .leds {
       @extend %popup-card;
     }
 
-    .leds-title {
-      font-size: 16px;
-      font-weight: 600;
-      color: #f2f2f7;
-    }
-
-    .led-preview {
-      min-width: 16px;
-      min-height: 16px;
-      border-radius: 999px;
-      border: 2px solid rgba(255, 255, 255, 0.28);
-    }
-
-    .leds-section {
-      font-size: 12px;
-      font-weight: 600;
-      color: rgba(190, 190, 200, 0.72);
-      padding: 6px 4px 0;
+    .led-palette {
+      padding: 2px 10px 4px;
     }
 
     .led-swatch {
-      min-width: 24px;
-      min-height: 24px;
+      min-width: 23px;
+      min-height: 23px;
       border-radius: 999px;
       border: 2px solid rgba(255, 255, 255, 0.16);
-      font-size: 13px;
-      transition: border-color 120ms ease;
+      font-size: 11px;
+      transition: border-color 150ms ease;
     }
 
     .led-swatch:hover {
-      border-color: rgba(255, 255, 255, 0.65);
+      border-color: rgba(255, 255, 255, 0.60);
     }
 
     .led-swatch.active {
       border-color: #ffffff;
-      box-shadow: 0 0 0 2px $accent;
     }
 
     .led-accent {
-      background-color: $accent;
-      color: #161618;
+      color: $label;
+      background-color: $fill;
     }
 
     .led-hue trough {
@@ -192,108 +182,34 @@ in lib.mkIf hasRgb {
       margin: -4px;
       border-radius: 999px;
       background-color: #ffffff;
-      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+    }
+
+    .led-row {
+      padding-right: 6px;
     }
 
     .led-device {
-      border-radius: 14px;
-      transition: background-color 140ms ease;
+      border-radius: 12px;
     }
 
     .led-device.open {
-      background-color: rgba(255, 255, 255, 0.08);
-      border: 1px solid rgba(255, 255, 255, 0.10);
-    }
-
-    .led-device-main {
-      padding: 8px 12px;
-      border-radius: 14px;
-      transition: background-color 130ms ease;
-    }
-
-    .led-device-main:hover {
-      background-color: rgba(255, 255, 255, 0.10);
-    }
-
-    .led-icon {
-      font-size: 20px;
-      min-width: 24px;
-      color: $accent;
-    }
-
-    .led-name {
-      font-size: 14px;
-      font-weight: 500;
-      color: #f2f2f7;
-    }
-
-    .led-sub {
-      font-size: 12px;
-      color: rgba(190, 190, 200, 0.72);
+      background-color: $hover;
     }
 
     .led-dot {
-      min-width: 14px;
-      min-height: 14px;
+      min-width: 12px;
+      min-height: 12px;
       border-radius: 999px;
       border: 2px solid rgba(255, 255, 255, 0.28);
     }
 
-    .led-toggle {
-      font-size: 16px;
-      min-width: 34px;
-      min-height: 34px;
-      border-radius: 999px;
-      color: rgba(190, 190, 200, 0.78);
-      background-color: rgba(255, 255, 255, 0.08);
-      transition: background-color 130ms ease, color 130ms ease;
-    }
-
-    .led-toggle:hover {
-      background-color: rgba(255, 255, 255, 0.16);
-      color: #ffffff;
-    }
-
-    .led-toggle.on {
-      color: #161618;
-      background-color: $accent;
-      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35);
-    }
-
-    .led-toggle.big {
-      min-width: 38px;
-      min-height: 38px;
-      font-size: 18px;
-    }
-
     .led-device-edit {
-      padding: 6px 12px 12px;
+      padding: 6px 2px 10px;
     }
 
-    .led-follow {
-      font-size: 12px;
-      font-weight: 500;
-      padding: 6px 14px;
-      border-radius: 999px;
-      color: rgba(235, 235, 242, 0.85);
-      background-color: rgba(255, 255, 255, 0.08);
-      transition: background-color 130ms ease, color 130ms ease;
-    }
-
-    .led-follow:hover {
-      background-color: rgba(255, 255, 255, 0.14);
-      color: #ffffff;
-    }
-
-    .led-follow.active {
-      background-color: $accent;
-      color: #161618;
-      font-weight: 600;
-    }
-
-    .leds.all-off .led-icon,
-    .leds.all-off .led-name {
-      color: rgba(178, 178, 188, 0.58);
+    .all-off .row-name,
+    .all-off .row-icon {
+      color: $label-3;
     }
   '';
 

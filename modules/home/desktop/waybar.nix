@@ -1,35 +1,15 @@
 { config, lib, pkgs, osConfig ? null, ... }:
 let
   c = config.lib.stylix.colors;
-  # "rrggbb" -> "r, g, b" so the CSS can use rgba() with Stylix colours.
-  rgb = name: "${c."${name}-rgb-r"}, ${c."${name}-rgb-g"}, ${c."${name}-rgb-b"}";
-  accentCss = "${config.xdg.configHome}/waybar/matugen-colors.css";
   sansFont = config.stylix.fonts.sansSerif.name;
-  iconFont = "JetBrainsMono Nerd Font Propo";
-  # Icons built via JSON escapes so PUA Nerd Font glyphs never get stripped.
-  cpuIcon = builtins.fromJSON ''"\uf4bc"'';
-  gpuIcon = builtins.fromJSON ''"\udb80\udf79"'';
+  inherit (config.dotfiles) icons;
+  i = icons.glyph;
 
-  # Crisp isometric Minecraft grass block icon rendered natively by GTK CSS.
-  mcGrassSvg = pkgs.writeText "minecraft-grass.svg" ''
-    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
-      <polygon points="12,2 21,6.8 12,11.6 3,6.8" fill="#73c959"/>
-      <polygon points="3,6.8 12,11.6 12,22 3,17.2" fill="#8f603a"/>
-      <polygon points="21,6.8 12,11.6 12,22 21,17.2" fill="#6b4528"/>
-      <polygon points="3,6.8 12,11.6 12,15.0 9.6,13.7 9.6,12.5 7.2,11.2 7.2,12.6 5.2,11.5 5.2,10.0 3,8.8" fill="#59ad42"/>
-      <polygon points="21,6.8 12,11.6 12,15.0 14.4,13.7 14.4,12.5 16.8,11.2 16.8,12.4 18.8,11.3 18.8,9.9 21,8.8" fill="#448c32"/>
-      <polyline points="3,6.8 12,11.6 21,6.8" fill="none" stroke="#9be382" stroke-width="0.6" stroke-opacity="0.7"/>
-    </svg>
-  '';
-
-  # Fortnite island, only where eac.nix installs `fortnite` and its icon.
+  # Fortnite's button, only where eac.nix installs `fortnite`.
   hasFortnite = osConfig != null && (osConfig.eacnix.enable or false);
   hasBattery = osConfig != null && (osConfig.services.upower.enable or false);
-  # The game's own icon, copied from the install by `fortnite-icon` (eac.nix).
-  fortniteIconFile = "${config.xdg.dataHome}/icons/hicolor/256x256/apps/fortnite.png";
-
   # The player island: title and artist (40 characters at most) with a note,
-  # or a pause icon when paused; YouTube videos show a Play/Pause icon and
+  # or a pause icon when paused; YouTube videos show a film and
   # "YouTube Video" (full title stays in the tooltip and popup); nothing
   # (so the island hides) when nothing plays. `media-info` comes from eww.nix.
   media = pkgs.writeShellApplication {
@@ -44,13 +24,13 @@ let
           | ($full | if length > 40 then .[0:39] + "…" else . end) as $short
           | if is_yt then
               {
-                text: ((if .status == "Playing" then "\udb81\udc0a" else "\udb80\udfe4" end) + "  YouTube Video"),
+                text: ((if .status == "Playing" then "${i.film}" else "${i.pause}" end) + " YouTube Video"),
                 tooltip: ($full | esc),
                 class: [(.status | ascii_downcase), "youtube"]
               }
             else
               {
-                text: ((if .status == "Playing" then "\udb81\udf5a" else "\udb80\udfe4" end) + "  " + ($short | esc)),
+                text: ((if .status == "Playing" then "${i.music}" else "${i.pause}" end) + " " + ($short | esc)),
                 tooltip: ($full | esc),
                 class: (.status | ascii_downcase)
               }
@@ -61,10 +41,11 @@ let
 
   # Always date and time, capitalised the way I write it ("Sábado, 24 de
   # Octubre 09:19", or "Saturday, October 24 09:19" in English); waybar's clock
-  # can only give lowercase Spanish names. The tooltip is the month's calendar.
+  # can only give lowercase Spanish names. A click opens the month
+  # (calendar.nix).
   clock = pkgs.writeShellApplication {
     name = "waybar-clock";
-    runtimeInputs = with pkgs; [ coreutils gnused util-linux jq ];
+    runtimeInputs = with pkgs; [ coreutils gnused jq ];
     text = ''
       if [ "$(cat "$XDG_RUNTIME_DIR/system-language" 2>/dev/null)" = en ]; then
         export LC_TIME=en_US.UTF-8
@@ -73,8 +54,7 @@ let
         export LC_TIME=es_ES.UTF-8
         text=$(date "+%A, %-d de %B %H:%M" | sed "s/^./\\u&/; s/ de \\(.\\)/ de \\u\\1/")
       fi
-      cal=$(cal -m | sed "s/ *$//; 1s/^\\( *\\)\\(.\\)/\\1\\u\\2/")
-      jq -cn --arg t "  $text" --arg c "<tt>$cal</tt>" '{text: $t, tooltip: $c}'
+      jq -cn --arg t "${i.clock} $text" '{text: $t}'
     '';
   };
 
@@ -109,12 +89,12 @@ let
         avg=$(( (avg * 3 + cpu * 10) / 4 ))
         echo "$avg" > "$state"
         shown=$(( (avg + 5) / 10 ))
-        text="${cpuIcon} $shown°"
+        text="${i.cpu} $shown°"
         tip="CPU: $shown °C ($([ -n "$en" ] && echo "peak" || echo "pico") $cpu °C)"
         if [ "$shown" -ge 90 ]; then class=hot; elif [ "$shown" -ge 80 ]; then class=warm; fi
       fi
       if [ -n "$gpu" ]; then
-        text="$text  ${gpuIcon} $gpu°"; tip="$tip\nGPU: $gpu °C"
+        text="$text  ${i.gpu} $gpu°"; tip="$tip\nGPU: $gpu °C"
         if [ "$gpu" -ge 83 ]; then class=hot; elif [ "$gpu" -ge 80 ] && [ "$class" = ok ]; then class=warm; fi
       fi
       if [ -n "$board" ]; then
@@ -126,9 +106,8 @@ let
     '';
   };
 
-  # LED island, only where the system sets the LEDs (motherboard.nix): a bulb
-  # in the general colour (an empty one when everything is off); a click
-  # opens the popup (leds.nix).
+  # LED button, only where the system sets the LEDs (motherboard.nix): a bulb,
+  # crossed out when everything is off; a click opens the popup (leds.nix).
   hasRgb = osConfig != null && osConfig.systemd.services ? rgb-color;
   leds = pkgs.writeShellApplication {
     name = "waybar-leds";
@@ -138,10 +117,10 @@ let
       /run/current-system/sw/bin/rgb-set status | jq -c '
         (if .lang == "en" then "Click: LED settings" else "Clic: ajustes de los LEDs" end) as $click
         | if .on then
-            {text: "<span foreground=\"#\(.color)\">󰌵</span>", class: "on",
+            {text: "${i.lightbulb}", class: "on",
              tooltip: "LEDs: #\(.color)\n\($click)"}
           else
-            {text: "󰌶", class: "off",
+            {text: "${i.lightbulb-off}", class: "off",
              tooltip: ((if .lang == "en" then "LEDs off" else "LEDs apagados" end) + "\n" + $click)}
           end'
     '';
@@ -176,7 +155,7 @@ let
     '';
   };
 
-  # Minecraft island: a click opens a menu like Steam's tray icon. "Diosesmon"
+  # Minecraft's button: a click opens a menu like Steam's tray icon. "Diosesmon"
   # starts that instance (the server's CurseForge modpack, Cobblemon) straight
   # into Vegetta's server, with no launcher window; "Prism Launcher" opens it.
   minecraftMenu = pkgs.writeText "waybar-minecraft-menu.xml" ''
@@ -206,38 +185,28 @@ in {
   # `playerctl` follows the player in use through it.
   services.playerctld.enable = true;
 
-  # The colours come from the wallpaper (matugen, see wallpaper.nix). Until
-  # the first wallpaper is set, or after the template gains new names,
-  # Stylix's colours stand in.
-  home.activation.waybarAccentDefault = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-    if ! grep -qs "define-color island" ${accentCss}; then
-      run mkdir -p "$(dirname ${accentCss})"
-      run sh -c 'cat > ${accentCss} <<EOF
-    @define-color accent ${c.withHashtag.base0D};
-    @define-color accent_fixed ${c.withHashtag.base0D};
-    @define-color surface ${c.withHashtag.base00};
-    @define-color island ${c.withHashtag.base01};
-    @define-color text ${c.withHashtag.base05};
-    @define-color muted ${c.withHashtag.base03};
-    EOF'
-    fi
-  '';
-
-  # Copied from rice-reference-2 (JaKooLit's "window middle" layout with the
-  # "islands" style): no bar background, every module is its own dark
-  # rounded island tinted by the wallpaper. Clock and the music player on the
-  # left, the workspaces in the middle (instead of the original's focused
-  # window), background apps, Bluetooth, keyboard layout, notifications and
-  # volume on the right; no power button.
+  # Floating glass islands over the wallpaper, in TPCloud's style: flat glass,
+  # one thin edge, line icons (icons.nix) and its blue for what's active. The
+  # clock, the machine (temperatures and LEDs) and the player on the left, the
+  # workspaces in the middle, games and background apps on the right, and the
+  # controls (Bluetooth, language, volume) together at the end.
   # SUPER+N hides and shows the bar.
   wayland.windowManager.hyprland.settings.bindd = [
     "SUPER, N, Mostrar u ocultar la barra, exec, pkill -u $USER -USR1 -x .waybar-wrapped"
   ];
   dotfiles.english."Mostrar u ocultar la barra" = "Show or hide the bar";
 
+  # A reload isn't enough when the icons change: it keeps the old font.
+  systemd.user.services.waybar.Unit.X-Restart-Triggers = [ "${icons.font}" ];
+
   programs.waybar = {
     enable = true;
     systemd.enable = true;
+    # Lets the tray keep the icons set below, which Waybar drops as soon as the
+    # app updates its own, and leaves any other app out.
+    package = pkgs.waybar.overrideAttrs (old: {
+      patches = (old.patches or [ ]) ++ [ ../../../assets/waybar/tray-icons.patch ];
+    });
 
     settings.main = {
       layer = "top";
@@ -248,18 +217,29 @@ in {
       spacing = 0;
       fixed-center = true;
 
-      modules-left = [ "custom/clock" "custom/temps" ]
-        ++ lib.optional hasRgb "custom/leds" ++ [ "custom/media" ];
+      modules-left = [ "custom/clock" "group/machine" "custom/media" ];
       modules-center = [ "hyprland/workspaces" ];
-      modules-right = [ "custom/recording" "group/games" "custom/bluetooth" "custom/language" ]
-        ++ lib.optionals hasBattery [ "network" "battery" ]
-        ++ [ "pulseaudio" ];
+      modules-right = [ "custom/recording" "group/games" "group/controls" ];
+
+      "group/machine" = {
+        orientation = "horizontal";
+        modules = [ "custom/temps" ] ++ lib.optional hasRgb "custom/leds";
+      };
+
+      "group/controls" = {
+        orientation = "horizontal";
+        modules = [ "custom/bluetooth" "custom/language" ]
+          ++ lib.optionals hasBattery [ "network" "battery" ]
+          ++ [ "pulseaudio" ];
+      };
 
       "custom/clock" = {
         exec = "${clock}/bin/waybar-clock";
         return-type = "json";
         interval = 5;
         signal = 8;
+        tooltip = false;
+        on-click = "calendar-popup";
       };
 
       "custom/temps" = {
@@ -288,7 +268,7 @@ in {
         on-click-right = "playerctl next";
       };
 
-      # Minecraft, Fortnite and tray apps (Steam, Cider…) share one glass pill.
+      # Minecraft, Fortnite and Steam (from the tray).
       "group/games" = {
         orientation = "horizontal";
         modules = [ "custom/minecraft" ] ++ lib.optional hasFortnite "custom/fortnite" ++ [ "tray" ];
@@ -296,9 +276,9 @@ in {
 
       # Fortnite (eac.nix): on the normal boot it asks and reboots into NixOS
       # EAC, which opens the game after logging in; on NixOS EAC it opens the
-      # game straight away, with Heroic hidden. The icon is painted via CSS.
+      # game straight away, with Heroic hidden.
       "custom/fortnite" = lib.mkIf hasFortnite {
-        format = " ";
+        format = i.fortnite;
         tooltip-format = "Fortnite";
         on-click = "hyprctl dispatch exec fortnite";
       };
@@ -306,9 +286,8 @@ in {
       # Minecraft: a click opens the menu (see minecraftMenu above). Waybar
       # waits on a menu action's output, so a launcher started directly froze
       # the whole bar until it quit; Hyprland starts it instead.
-      # The grass block icon is painted via CSS background-image on the space.
       "custom/minecraft" = {
-        format = " ";
+        format = i.minecraft;
         tooltip-format = "Minecraft";
         menu = "on-click";
         menu-file = "${minecraftMenu}";
@@ -318,10 +297,11 @@ in {
         };
       };
 
-      # Only apps running in the background (Steam, Claude, Cider…).
+      # Steam while it runs. Apps without an icon here (by id, tooltip or
+      # title) stay out of the bar.
       tray = {
-        icon-size = 19;
-        spacing = 4;
+        icon-size = 22; # the other icons' size
+        icons.steam = icons.svg "gamepad";
       };
 
       # Bluetooth (bluetooth.nix): a click opens the popup with the devices,
@@ -360,9 +340,9 @@ in {
       # The volume; a click opens the popup (audio.nix) with a slider and the
       # outputs and inputs, a right click mutes it.
       network = lib.mkIf hasBattery {
-        format-wifi = "󰖩 {signalStrength}%";
-        format-ethernet = "󰈀";
-        format-disconnected = "󰖪";
+        format-wifi = "${i.wifi} {signalStrength}%";
+        format-ethernet = i.ethernet;
+        format-disconnected = i.wifi-off;
         tooltip-format-wifi = "{essid} ({signalStrength}%)\n{ipaddr}";
         tooltip-format-ethernet = "{ifname}: {ipaddr}";
         tooltip-format-disconnected = "Sin conexión";
@@ -374,18 +354,18 @@ in {
           critical = 10;
         };
         format = "{icon} {capacity}%";
-        format-charging = "󰂄 {capacity}%";
-        format-plugged = "󰚥 {capacity}%";
-        format-icons = [ "󰁺" "󰁼" "󰁾" "󰂀" "󰁹" ];
+        format-charging = "${i.bolt} {capacity}%";
+        format-plugged = "${i.bolt} {capacity}%";
+        format-icons = [ i.battery-1 i.battery-2 i.battery-3 i.battery-4 ];
       };
 
       pulseaudio = {
         format = "{icon} {volume}%";
-        format-muted = "󰝟 {volume}%";
+        format-muted = "${i.volume-off} {volume}%";
         format-icons = {
-          headphone = "󰋋";
-          headset = "󰋋";
-          default = [ "󰕿" "󰖀" "󰕾" ];
+          headphone = i.headphones;
+          headset = i.headset;
+          default = [ i.volume-0 i.volume-1 i.volume-2 ];
         };
         tooltip = false;
         on-click = "audio-popup";
@@ -396,245 +376,173 @@ in {
     };
 
     style = ''
-      @import url("file://${accentCss}");
-
       * {
         all: unset;
-        font-family: "${sansFont}", "${iconFont}";
+        font-family: "${sansFont}", "${icons.family}";
         font-size: 16px;
         font-weight: 500;
       }
 
       window#waybar {
         background: transparent;
-        color: rgba(242, 242, 247, 0.94);
+        color: #f2f2f5;
       }
 
-      /* Floating frosted-glass pills with subtle vertical sheen and top specular
-         rim over Hyprland's blur. No outer drop shadow so Hyprland's blur stays
-         strictly clipped inside the rounded pill edges. */
+      /* TPCloud's glass over Hyprland's blur: one flat tone and one thin edge.
+         No shadow, so the blur stays inside the rounded edges. */
       #custom-clock,
-      #custom-temps,
-      #custom-leds,
-      #games,
-      #custom-bluetooth,
-      #custom-language,
-      #network,
-      #battery,
+      #machine,
+      #custom-media,
       #workspaces,
-      #pulseaudio,
-      #custom-media {
-        background: linear-gradient(
-          180deg,
-          rgba(56, 56, 62, 0.56) 0%,
-          rgba(${rgb "base00"}, 0.48) 100%
-        );
-        border: 1px solid rgba(255, 255, 255, 0.16);
-        border-top-color: rgba(255, 255, 255, 0.26);
+      #custom-recording,
+      #games,
+      #controls {
+        background: rgba(40, 40, 44, 0.58);
+        border: 1px solid rgba(255, 255, 255, 0.12);
         border-radius: 999px;
-        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
-        padding: 10px 18px;
-        margin-left: 6px;
-        color: rgba(242, 242, 247, 0.94);
-        transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
+        padding: 4px;
+        margin-left: 8px;
       }
 
       #custom-clock {
         margin-left: 0;
+        padding: 10px 18px 10px 14px;
         font-weight: 600;
       }
 
+      #custom-media {
+        padding: 10px 18px 10px 14px;
+      }
+
+      #custom-recording {
+        padding: 10px 11px;
+        color: ${c.withHashtag.base08};
+      }
+
+      /* The buttons inside an island. */
+      #custom-temps,
       #custom-leds,
+      #custom-minecraft,
+      #custom-fortnite,
+      #custom-bluetooth,
+      #custom-language,
+      #network,
+      #battery,
+      #pulseaudio,
+      #workspaces button {
+        padding: 6px 12px;
+        border-radius: 999px;
+        transition: background 150ms ease, color 150ms ease;
+      }
+
+      #custom-leds,
+      #custom-minecraft,
+      #custom-fortnite,
       #custom-bluetooth {
-        padding: 10px 16px;
+        padding: 6px 8px;
       }
 
-      #games {
-        padding: 5px 8px;
+      #tray image {
+        padding: 0 8px;
       }
 
-      /* No hover highlight in the games pill: Minecraft's and the tray apps'
-         menus are GTK popups, and closing one by clicking elsewhere never
-         tells the bar the pointer left, so the highlight stayed on. */
-      #games #custom-minecraft {
-        min-width: 20px;
-        min-height: 20px;
-        padding: 5px 7px;
-        border-radius: 999px;
-        background-image: url("file://${mcGrassSvg}");
-        background-repeat: no-repeat;
-        background-position: center;
-        background-size: 19px 19px;
-      }
-
-      #games #custom-fortnite {
-        min-width: 20px;
-        min-height: 20px;
-        padding: 5px 7px;
-        border-radius: 999px;
-        background-image: url("file://${fortniteIconFile}");
-        background-repeat: no-repeat;
-        background-position: center;
-        background-size: 19px 19px;
-      }
-
-      #games #tray {
-        padding: 0 2px 0 2px;
-      }
-
-      #games #tray > * {
-        padding: 5px 6px;
-        border-radius: 999px;
-      }
-
+      /* None in the games island: Minecraft's and the tray apps' menus are GTK
+         popups, and closing one by clicking elsewhere never tells the bar the
+         pointer left, so the highlight stayed on. */
       #custom-leds:hover,
       #custom-bluetooth:hover,
       #custom-language:hover,
       #pulseaudio:hover,
-      #custom-media:hover {
-        background: linear-gradient(
-          180deg,
-          rgba(74, 74, 82, 0.64) 0%,
-          rgba(${rgb "base01"}, 0.56) 100%
-        );
-        border-color: rgba(255, 255, 255, 0.26);
-        border-top-color: rgba(255, 255, 255, 0.34);
+      #workspaces button:hover {
+        background: rgba(255, 255, 255, 0.10);
       }
 
-      #workspaces {
-        padding: 5px 6px;
+      #custom-clock:hover,
+      #custom-media:hover {
+        background: rgba(58, 58, 63, 0.62);
       }
 
       #workspaces button {
-        padding: 5px 13px;
-        margin: 0 2px;
-        border-radius: 999px;
-        color: rgba(235, 235, 242, 0.92);
-        font-weight: 500;
-        transition: background 140ms ease, color 140ms ease, padding 160ms ease;
+        padding: 6px 14px;
       }
 
-      /* Workspaces without windows fade to muted grey. */
-      #workspaces button.empty {
-        color: rgba(178, 178, 188, 0.65);
+      /* Workspaces without windows, and whatever is off. */
+      #workspaces button.empty,
+      #custom-leds.off,
+      #custom-bluetooth.off,
+      #pulseaudio.muted,
+      #custom-media.paused {
+        color: #a2a2aa;
       }
 
-      #workspaces button:hover {
-        background: rgba(255, 255, 255, 0.12);
-        color: #ffffff;
-      }
-
-      #workspaces button.active {
-        padding: 5px 18px;
-        color: #161618;
-        font-weight: 600;
-        background: @accent;
-        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.38);
-      }
-
+      #workspaces button.active,
       #workspaces button.active:hover {
-        background: @accent;
-        color: #161618;
+        padding: 6px 18px;
+        color: #11151b;
+        font-weight: 600;
+        background: ${c.withHashtag.base0D};
       }
 
-      #workspaces button.urgent {
-        color: @accent;
+      #workspaces button.urgent,
+      #custom-bluetooth.connected {
+        color: ${c.withHashtag.base0D};
       }
 
-      #custom-temps.warm {
-        color: ${c.withHashtag.base09};
-      }
-
-      #custom-temps.hot {
-        color: ${c.withHashtag.base08};
-      }
-
-      #custom-leds.off {
-        color: rgba(178, 178, 188, 0.65);
-      }
-
+      #custom-temps.warm,
       #battery.warning {
         color: ${c.withHashtag.base09};
       }
 
+      #custom-temps.hot,
       #battery.critical {
         color: ${c.withHashtag.base08};
       }
 
-      #pulseaudio.muted {
-        color: ${c.withHashtag.base08};
-      }
-
-      #custom-bluetooth.off {
-        color: rgba(178, 178, 188, 0.65);
-      }
-
-      #custom-bluetooth.connected {
-        color: @accent;
-      }
-
-      #custom-media.paused {
-        color: rgba(178, 178, 188, 0.70);
+      /* The popups' glass (eww.nix); Hyprland blurs these with "blurpopups". */
+      tooltip,
+      menu {
+        background: rgba(56, 56, 60, 0.25);
+        border: 1px solid rgba(255, 255, 255, 0.12);
+        border-radius: 14px;
       }
 
       tooltip {
-        background: linear-gradient(
-          180deg,
-          rgba(56, 56, 62, 0.86) 0%,
-          rgba(${rgb "base00"}, 0.82) 100%
-        );
-        border: 1px solid rgba(255, 255, 255, 0.16);
-        border-top-color: rgba(255, 255, 255, 0.24);
-        border-radius: 14px;
-        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
         padding: 8px 14px;
       }
 
       tooltip label {
-        color: rgba(242, 242, 247, 0.94);
+        color: #f2f2f5;
         font-size: 13px;
       }
 
       menu {
-        background: linear-gradient(
-          180deg,
-          rgba(56, 56, 62, 0.88) 0%,
-          rgba(${rgb "base00"}, 0.84) 100%
-        );
-        border: 1px solid rgba(255, 255, 255, 0.16);
-        border-top-color: rgba(255, 255, 255, 0.26);
         border-radius: 18px;
-        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
         padding: 6px;
       }
 
       menu separator {
         background: rgba(255, 255, 255, 0.12);
         min-height: 1px;
-        margin: 5px 10px;
+        margin: 5px 12px;
       }
 
       menu menuitem {
         padding: 8px 14px;
-        border-radius: 999px;
+        border-radius: 12px;
+        color: #f2f2f5;
+        transition: background 150ms ease;
+      }
+
+      menu menuitem label {
         font-size: 14px;
-        font-weight: 500;
-        color: rgba(242, 242, 247, 0.94);
-        transition: background 120ms ease, color 120ms ease;
       }
 
       menu menuitem:hover {
-        background: @accent;
-        color: #161618;
-      }
-
-      menu menuitem:hover label {
-        color: #161618;
-        font-weight: 600;
+        background: rgba(255, 255, 255, 0.10);
       }
 
       menu menuitem:disabled label {
-        color: rgba(178, 178, 188, 0.45);
+        color: #b6b6be;
       }
     '';
   };

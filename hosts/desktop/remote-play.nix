@@ -202,6 +202,7 @@ in {
     autoStart = true;
     capSysAdmin = true;
     settings.capture = "kms";
+    settings.system_tray = "disabled"; # it runs in the background, without an icon in the bar
     settings.csrf_allowed_origins = "https://desktop:47990,https://100.72.243.69:47990";
     openFirewall = true;
     applications.apps = [

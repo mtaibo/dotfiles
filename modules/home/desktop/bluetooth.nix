@@ -1,5 +1,6 @@
 { config, lib, pkgs, ... }:
 let
+  i = config.dotfiles.icons.glyph;
   width = 380;
   busy = ''"$XDG_RUNTIME_DIR/bluetooth-busy"'';
 
@@ -12,22 +13,22 @@ let
       en=$([ "$(cat "$XDG_RUNTIME_DIR/system-language" 2>/dev/null)" = en ] && echo 1 || true)
       if ! bluetoothctl show 2>/dev/null | grep -q "Powered: yes"; then
         tip=$([ -n "$en" ] && echo "Bluetooth off" || echo "Bluetooth apagado")
-        jq -cn --arg tip "$tip" '{text: "󰂲", class: "off", tooltip: $tip}'
+        jq -cn --arg tip "$tip" '{text: "${i.bluetooth-off}", class: "off", tooltip: $tip}'
         exit 0
       fi
       names=$(bluetoothctl devices Connected 2>/dev/null | cut -d' ' -f3- || true)
       if [ -n "$names" ]; then
-        jq -cn --arg tip "$names" '{text: "󰂱", class: "connected", tooltip: $tip}'
+        jq -cn --arg tip "$names" '{text: "${i.bluetooth-connected}", class: "connected", tooltip: $tip}'
       else
         tip=$([ -n "$en" ] && echo "Nothing connected" || echo "Nada conectado")
-        jq -cn --arg tip "$tip" '{text: "󰂯", class: "on", tooltip: $tip}'
+        jq -cn --arg tip "$tip" '{text: "${i.bluetooth}", class: "on", tooltip: $tip}'
       fi
     '';
   };
 
   # Everything the popup shows, as JSON, polled while it's open: whether the
-  # adapter is on and scanning, and every known device with a name, the
-  # connected ones first, then the paired ones, then the ones just found.
+  # adapter is on and scanning, my devices (the paired ones, connected first)
+  # and the ones with a name it has just found nearby.
   info = pkgs.writeShellApplication {
     name = "bluetooth-info";
     runtimeInputs = with pkgs; [ bluez coreutils gnugrep jq ];
@@ -59,34 +60,45 @@ let
       jq -cn --argjson powered "$powered" --argjson scanning "$scanning" \
         --arg busy "$pending" --arg lang "$lang" --argjson devices "$devices" '
         def glyph: {
-          "audio-headphones": "󰋋", "audio-headset": "󰋎", "audio-card": "󰓃",
-          "input-keyboard": "󰌌", "input-mouse": "󰍽", "input-gaming": "󰊗",
-          "input-tablet": "󰓶", "phone": "󰏲", "computer": "󰟀", "video-display": "󰍹"
-        }[.] // "󰂯";
-        {
-          $powered, $scanning, $lang,
-          devices: ($devices
-            | sort_by(if .connected then 0 elif .paired then 1 else 2 end, (.name | ascii_downcase))
-            | map(. + {
-                glyph: (.icon | glyph),
-                busy: (.mac == $busy),
-                state: (if .mac == $busy then (if $lang == "en" then "Connecting…" else "Conectando…" end)
-                  elif .connected then (if $lang == "en" then "Connected" else "Conectado" end)
-                  elif .paired then (if $lang == "en" then "Paired" else "Emparejado" end)
-                  else (if $lang == "en" then "Available" else "Disponible" end) end)
-              }))
-        }'
+          "audio-headphones": "${i.headphones}", "audio-headset": "${i.headset}", "audio-card": "${i.speaker}",
+          "input-keyboard": "${i.keyboard}", "input-mouse": "${i.mouse}", "input-gaming": "${i.gamepad}",
+          "input-tablet": "${i.tablet}", "phone": "${i.iphone}", "computer": "${i.desktop}", "video-display": "${i.desktop}"
+        }[.] // "${i.bluetooth}";
+        def say($es; $en): if $lang == "en" then $en else $es end;
+        ($devices
+          | sort_by((.connected | not), (.name | ascii_downcase))
+          | map(. + {
+              glyph: (.icon | glyph),
+              busy: (.mac == $busy),
+              state: (if .mac == $busy and .connected then say("Desconectando…"; "Disconnecting…")
+                elif .mac == $busy then say("Conectando…"; "Connecting…")
+                elif .connected then say("Conectado"; "Connected") + (if .battery != "" then " · \(.battery) %" else "" end)
+                elif .paired then say("No conectado"; "Not connected")
+                else "" end)
+            })) as $all
+        | {
+            $powered, $scanning, $lang,
+            mine: ($all | map(select(.paired))),
+            nearby: ($all | map(select(.paired | not)))
+          }'
     '';
   };
 
   # bluetooth-device MAC: disconnects it if it's connected; otherwise pairs
   # it (the first time) and connects it. In the background, so the popup
   # shows "Connecting…" meanwhile.
+  # bluetooth-device MAC forget: unpairs it; to use it again it has to be
+  # paired from scratch.
   device = pkgs.writeShellApplication {
     name = "bluetooth-device";
     runtimeInputs = with pkgs; [ bluez coreutils gnugrep util-linux procps ];
     text = ''
       mac=$1
+      if [ "''${2:-}" = forget ]; then
+        bluetoothctl remove "$mac" >/dev/null 2>&1 || true
+        pkill -u "$(id -u)" -RTMIN+10 -x .waybar-wrapped || true
+        exit 0
+      fi
       if [ "''${2:-}" != run ]; then
         setsid -f "$0" "$mac" run >/dev/null 2>&1
         exit 0
@@ -147,7 +159,7 @@ let
     runtimeInputs = with pkgs; [ eww bluez coreutils gnugrep util-linux procps ];
     text = ''
       stop_scan() { pkill -u "$(id -u)" -f "bluetoothctl --timeout 120 scan on" || true; }
-      close() { eww close bluetooth bluetooth-closer >/dev/null 2>&1 || true; eww update bt_open=false; stop_scan; }
+      close() { eww close bluetooth bluetooth-closer >/dev/null 2>&1 || true; eww update bt_open=false bt_forget=""; stop_scan; }
       if [ "''${1:-}" = close ] || eww active-windows 2>/dev/null | grep -q '^bluetooth:'; then
         close
         exit 0
@@ -160,6 +172,14 @@ let
       setsid -f bluetoothctl --timeout 120 scan on >/dev/null 2>&1
     '';
   };
+
+  # A device's icon, name and state, in both of the popup's lists.
+  deviceName = ''
+    (box :orientation "h" :space-evenly false :spacing 12
+      (label :class "row-icon" :text {dev.glyph})
+      (box :orientation "v" :space-evenly false :hexpand true :valign "center"
+        (label :class "row-name" :xalign 0 :text {dev.name} :limit-width 28 :show-truncated true)
+        (label :class "row-sub" :xalign 0 :visible {dev.state != ""} :text {dev.state})))'';
 in {
   # The bar's island is in waybar.nix.
   home.packages = [ pkgs.bluez status info device power popup ];
@@ -167,8 +187,10 @@ in {
   xdg.configFile."eww/eww.yuck".text = lib.mkAfter ''
 
     (defvar bt_open false)
+    ; The device being asked about before forgetting it ("" for none).
+    (defvar bt_forget "")
     (defpoll bt :interval "1s" :run-while bt_open
-      :initial "{\"powered\":false,\"scanning\":false,\"lang\":\"es\",\"devices\":[]}"
+      :initial "{\"powered\":false,\"scanning\":false,\"lang\":\"es\",\"mine\":[],\"nearby\":[]}"
       "${info}/bin/bluetooth-info")
 
     (defwindow bluetooth
@@ -187,114 +209,70 @@ in {
       :focusable false
       (eventbox :onclick "${popup}/bin/bluetooth-popup close" (box)))
 
-    (defwidget bluetooth []
-      (box :class "bluetooth" :orientation "v" :space-evenly false :spacing 10
-        (box :class "bt-header" :orientation "h" :space-evenly false :spacing 10
-          (label :class "bt-header-icon" :text {bt.powered ? "󰂯" : "󰂲"})
+    ; The × asks first: a wrong click would leave the keyboard or the mouse
+    ; without its pairing.
+    (defwidget bt-mine [dev]
+      (box :orientation "v" :space-evenly false
+        (box :class "row ''${dev.connected ? "active" : ""} ''${dev.busy ? "busy" : ""}"
+          :orientation "h" :space-evenly false :spacing 6 :visible {bt_forget != dev.mac}
+          (button :hexpand true :onclick "${device}/bin/bluetooth-device ''${dev.mac}"
+            ${deviceName})
+          (button :class "round" :valign "center"
+            :tooltip {bt.lang == "en" ? "Forget" : "Olvidar"}
+            :onclick "${pkgs.eww}/bin/eww update bt_forget=''${dev.mac}" "${i.xmark}"))
+        (box :class "row active" :orientation "h" :space-evenly false :spacing 6 :visible {bt_forget == dev.mac}
           (box :orientation "v" :space-evenly false :hexpand true :valign "center"
-            (label :class "title" :xalign 0 :text "Bluetooth")
-            (label :class "artist" :xalign 0
-              :text {!bt.powered ? (bt.lang == "en" ? "Off" : "Apagado") : (bt.scanning ? (bt.lang == "en" ? "Looking for devices…" : "Buscando dispositivos…") : (bt.lang == "en" ? "On" : "Encendido"))}))
-          (button :class "bt-switch ''${bt.powered ? "on" : ""}" :valign "center"
-            :onclick "${power}/bin/bluetooth-power"
-            (box :class "knob" :halign {bt.powered ? "end" : "start"})))
-        (box :class "bt-list" :orientation "v" :space-evenly false :spacing 4 :visible {bt.powered}
-          (label :class "bt-empty" :visible {arraylength(bt.devices) == 0}
-            :text {bt.lang == "en" ? "No devices nearby" : "No hay dispositivos cerca"})
-          (for dev in {bt.devices}
-            (button :class "bt-device ''${dev.connected ? "connected" : ""} ''${dev.busy ? "busy" : ""}"
-              :onclick "${device}/bin/bluetooth-device ''${dev.mac}"
-              (box :orientation "h" :space-evenly false :spacing 12
-                (label :class "bt-glyph" :text {dev.glyph})
-                (box :orientation "v" :space-evenly false :hexpand true :valign "center"
-                  (label :class "bt-name" :xalign 0 :text {dev.name} :limit-width 26 :show-truncated true)
-                  (label :class "bt-state" :xalign 0 :text {dev.state}))
-                (label :class "bt-battery" :valign "center" :visible {dev.battery != ""}
-                  :text "󰁹 ''${dev.battery}%")))))))
+            (label :class "row-name" :xalign 0 :text {bt.lang == "en" ? "Forget it?" : "¿Olvidar?"})
+            (label :class "row-sub" :xalign 0 :text {dev.name} :limit-width 20 :show-truncated true))
+          (button :class "pill" :valign "center" :onclick "${pkgs.eww}/bin/eww update bt_forget="
+            {bt.lang == "en" ? "Cancel" : "Cancelar"})
+          (button :class "pill danger" :valign "center"
+            :onclick "${device}/bin/bluetooth-device ''${dev.mac} forget; ${pkgs.eww}/bin/eww update bt_forget="
+            {bt.lang == "en" ? "Forget" : "Olvidar"}))))
+
+    (defwidget bluetooth []
+      (box :class "bluetooth" :orientation "v" :space-evenly false
+        (popup-header :icon {bt.powered ? "${i.bluetooth}" : "${i.bluetooth-off}"} :title "Bluetooth"
+          :sub {!bt.powered ? (bt.lang == "en" ? "Off" : "Apagado") : bt.scanning ? (bt.lang == "en" ? "Looking for devices…" : "Buscando dispositivos…") : (bt.lang == "en" ? "On" : "Encendido")}
+          :on {bt.powered} :onclick "${power}/bin/bluetooth-power")
+        (box :orientation "v" :space-evenly false :visible {bt.powered}
+          (label :class "section" :xalign 0 :visible {arraylength(bt.mine) > 0}
+            :text {bt.lang == "en" ? "My devices" : "Mis dispositivos"})
+          (box :orientation "v" :space-evenly false :spacing 2
+            (for dev in {bt.mine} (bt-mine :dev dev)))
+          (label :class "section" :xalign 0 :text {bt.lang == "en" ? "Nearby" : "Cerca"})
+          (label :class "row-sub bt-empty" :xalign 0 :visible {arraylength(bt.nearby) == 0}
+            :text {bt.lang == "en" ? "Put the device in pairing mode" : "Pon el dispositivo en modo emparejar"})
+          ; Long lists scroll instead of running off the screen.
+          (scroll :vscroll true :hscroll false :visible {arraylength(bt.nearby) > 0}
+            :height {min(arraylength(bt.nearby), 6) * 42}
+            (box :orientation "v" :space-evenly false :spacing 2 :valign "start"
+              (for dev in {bt.nearby}
+                (button :class "row bt-near ''${dev.busy ? "busy" : ""}"
+                  :onclick "${device}/bin/bluetooth-device ''${dev.mac}"
+                  ${deviceName})))))))
   '';
 
   xdg.configFile."eww/eww.scss".text = lib.mkAfter ''
 
-    // The Bluetooth popup: unified frosted-glass card with pill toggle & rows.
     .bluetooth {
       @extend %popup-card;
     }
 
-    .bt-header-icon {
-      font-size: 20px;
-      color: $accent;
-      min-width: 38px;
-      min-height: 38px;
-      border-radius: 999px;
-      background-color: rgba(255, 255, 255, 0.09);
-    }
-
-    .bt-switch {
-      min-width: 44px;
-      min-height: 24px;
-      padding: 3px;
-      border-radius: 999px;
-      background-color: rgba(255, 255, 255, 0.14);
-      transition: background-color 140ms ease;
-    }
-
-    .bt-switch.on {
-      background-color: $accent;
-    }
-
-    .bt-switch .knob {
-      min-width: 18px;
-      min-height: 18px;
-      border-radius: 999px;
-      background-color: #ffffff;
-      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
-    }
-
-    .bt-device {
-      padding: 9px 12px;
-      border-radius: 14px;
-      transition: background-color 130ms ease;
-    }
-
-    .bt-device:hover {
-      background-color: rgba(255, 255, 255, 0.10);
-    }
-
-    .bt-device.connected {
-      background-color: rgba(255, 255, 255, 0.08);
-      border: 1px solid rgba(255, 255, 255, 0.12);
-    }
-
-    .bt-glyph {
-      font-size: 20px;
-      min-width: 28px;
-      color: rgba(190, 190, 200, 0.72);
-    }
-
-    .bt-device.connected .bt-glyph,
-    .bt-device.connected .bt-state {
-      color: $accent;
-    }
-
-    .bt-device.busy {
+    .busy {
       opacity: 0.6;
     }
 
-    .bt-name {
-      font-size: 14px;
-      font-weight: 500;
-      color: #f2f2f7;
-    }
-
-    .bt-state,
-    .bt-battery,
-    .bt-empty {
-      font-size: 12px;
-      color: rgba(190, 190, 200, 0.72);
+    .bt-near {
+      min-height: 24px;
     }
 
     .bt-empty {
-      padding: 8px;
+      padding: 4px 10px 8px;
+    }
+
+    .pill.danger {
+      color: $red;
     }
   '';
 

@@ -1,16 +1,10 @@
 { config, lib, pkgs, ... }:
 let
   c = config.lib.stylix.colors;
-  rgb = name: "${c."${name}-rgb-r"}, ${c."${name}-rgb-g"}, ${c."${name}-rgb-b"}";
-  dir = "${config.xdg.configHome}/eww";
-  colors = "${dir}/colors.scss";
+  inherit (config.dotfiles) icons;
+  i = icons.glyph;
   width = 380;
   art = 84;
-  defaultColors = pkgs.writeText "eww-colors.scss" ''
-    $accent: ${c.withHashtag.base0D};
-    $text: ${c.withHashtag.base05};
-    $muted: ${c.withHashtag.base03};
-  '';
 
   # Written by the Cider launcher (see cider.nix).
   ciderToken = "${config.xdg.configHome}/cider/api-token";
@@ -72,7 +66,7 @@ let
     '';
   };
 
-  # Shared helper for every Eww popup (media, audio, bluetooth, leds): closes
+  # Shared helper for every Eww popup (media, audio, bluetooth, leds, calendar): closes
   # all other popups, centres the window under the cursor on the focused monitor
   # and clamps it inside both edges of that monitor.
   ewwPopup = pkgs.writeShellApplication {
@@ -83,7 +77,7 @@ let
       name=''${2:-}
       case "$cmd" in
         close-others)
-          for p in media audio bluetooth leds; do
+          for p in media audio bluetooth leds calendar; do
             [ "$p" = "$name" ] && continue
             if command -v "''${p}-popup" >/dev/null; then "''${p}-popup" close; fi
           done
@@ -124,6 +118,17 @@ in {
   home.packages = [ pkgs.eww ewwPopup popup info ];
 
   xdg.configFile."eww/eww.yuck".text = ''
+    ; The top of the Bluetooth and LED popups: a round icon, the name, what's
+    ; going on and a switch.
+    (defwidget popup-header [icon title sub on onclick ?tint]
+      (box :class "header" :orientation "h" :space-evenly false :spacing 12
+        (label :class "badge ''${on ? "on" : ""}" :valign "center" :text icon :style "''${tint ?: ""}")
+        (box :orientation "v" :space-evenly false :hexpand true :valign "center"
+          (label :class "title" :xalign 0 :text title)
+          (label :class "sub" :xalign 0 :text sub))
+        (button :class "switch ''${on ? "on" : ""}" :valign "center" :onclick onclick
+          (box :class "knob" :halign {on ? "end" : "start"}))))
+
     (defvar media_open false)
     (defpoll media :interval "1s" :run-while media_open :initial "{}"
       "${info}/bin/media-info")
@@ -155,17 +160,17 @@ in {
           (box :class "art ''${media.art == "" ? "empty" : ""}" :valign "center"
             :width ${toString art} :height ${toString art}
             :style "''${media.art == "" ? "" : "background-image: url('" + media.art + "');"}"
-            (label :class "art-icon" :visible {media.art == ""} :text "󰝚"))
+            (label :class "art-icon" :visible {media.art == ""} :text "${i.music}"))
           (box :orientation "v" :space-evenly false :spacing 2 :valign "center" :hexpand true
             (label :class "title" :xalign 0 :text {media.status == "None" ? (lang == "en" ? "Nothing playing" : "Nada sonando") : media.title}
               :limit-width 28 :show-truncated true)
-            (label :class "artist" :xalign 0 :text {media.artist ?: ""} :limit-width 32
+            (label :class "sub" :xalign 0 :text {media.artist ?: ""} :limit-width 32
               :show-truncated true :visible {(media.artist ?: "") != ""})
             (box :class "controls" :halign "start" :space-evenly false :spacing 18
-              (button :onclick "${pkgs.playerctl}/bin/playerctl previous" "󰒮")
+              (button :onclick "${pkgs.playerctl}/bin/playerctl previous" "${i.previous}")
               (button :class "play" :onclick "${pkgs.playerctl}/bin/playerctl play-pause"
-                {media.status == "Playing" ? "󰏤" : "󰐊"})
-              (button :onclick "${pkgs.playerctl}/bin/playerctl next" "󰒭"))))
+                {media.status == "Playing" ? "${i.pause}" : "${i.play}"})
+              (button :onclick "${pkgs.playerctl}/bin/playerctl next" "${i.next}"))))
         (box :orientation "v" :space-evenly false :spacing 6
           (progress :class "progress" :value {media.percent ?: 0} :orientation "h")
           (box :class "times"
@@ -173,12 +178,22 @@ in {
             (label :class "time" :halign "end" :text {media.len ?: "0:00"})))))
   '';
 
+  # TPCloud's look (its web/ui/styles.css, see-through), shared by every popup:
+  # flat glass, one thin edge, soft fills and a single blue.
   xdg.configFile."eww/eww.scss".text = ''
-    @import "colors";
+    $accent: ${c.withHashtag.base0D};
+    $on-accent: #11151b;
+    $red: ${c.withHashtag.base08};
+    $label: #f2f2f5;
+    $label-2: #cfcfd5;
+    $label-3: #b6b6be;
+    $rim: rgba(255, 255, 255, 0.12);
+    $fill: rgba(255, 255, 255, 0.10);
+    $hover: rgba(255, 255, 255, 0.07);
 
     * {
       all: unset;
-      font-family: "${config.stylix.fonts.sansSerif.name}", "JetBrainsMono Nerd Font Propo";
+      font-family: "${config.stylix.fonts.sansSerif.name}", "${icons.family}";
       font-weight: 500;
     }
 
@@ -187,19 +202,154 @@ in {
       background-color: transparent;
     }
 
-    // Shared frosted-glass card matching the Waybar pills and wallpaper picker.
+    // A light veil: Hyprland's blur already darkens what's behind by almost half.
     %popup-card {
-      background-image: linear-gradient(
-        180deg,
-        rgba(56, 56, 62, 0.62) 0%,
-        rgba(${rgb "base00"}, 0.54) 100%
-      );
-      border: 1px solid rgba(255, 255, 255, 0.16);
-      border-top-color: rgba(255, 255, 255, 0.26);
+      background-color: rgba(56, 56, 60, 0.25);
+      border: 1px solid $rim;
       border-radius: 22px;
-      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
-      padding: 16px 18px;
-      color: rgba(242, 242, 247, 0.94);
+      padding: 14px;
+      color: $label;
+    }
+
+    .header {
+      padding: 2px 6px 4px 4px;
+    }
+
+    .badge {
+      font-size: 17px;
+      min-width: 40px;
+      min-height: 40px;
+      border-radius: 999px;
+      color: $label-3;
+      background-color: $fill;
+    }
+
+    .badge.on {
+      color: $accent;
+    }
+
+    .title {
+      font-size: 16px;
+      font-weight: 600;
+      color: $label;
+    }
+
+    .sub {
+      font-size: 13px;
+      color: $label-2;
+    }
+
+    .section {
+      font-size: 13px;
+      font-weight: 600;
+      color: $label-3;
+      padding: 10px 10px 4px;
+    }
+
+    // A line of a list: an icon, a name with its state below, and maybe a
+    // round button at the end.
+    .row {
+      padding: 8px 10px;
+      border-radius: 12px;
+      transition: background-color 150ms ease;
+    }
+
+    .row:hover {
+      background-color: $hover;
+    }
+
+    .row.active {
+      background-color: $fill;
+    }
+
+    .row-icon {
+      font-size: 16px;
+      min-width: 24px;
+      color: $label-3;
+    }
+
+    .active .row-icon {
+      color: $accent;
+    }
+
+    .row-name {
+      font-size: 14px;
+      color: $label;
+    }
+
+    .row-sub {
+      font-size: 12px;
+      color: $label-3;
+    }
+
+    .round {
+      font-size: 13px;
+      min-width: 32px;
+      min-height: 32px;
+      border-radius: 999px;
+      color: $label-3;
+      transition: background-color 150ms ease, color 150ms ease;
+    }
+
+    .round:hover {
+      color: $label;
+      background-color: $fill;
+    }
+
+    .pill {
+      font-size: 13px;
+      padding: 7px 14px;
+      border-radius: 999px;
+      color: $label;
+      background-color: $fill;
+      transition: background-color 150ms ease;
+    }
+
+    .pill:hover {
+      background-color: rgba(255, 255, 255, 0.16);
+    }
+
+    .switch {
+      min-width: 40px;
+      min-height: 20px;
+      padding: 3px;
+      border-radius: 999px;
+      background-color: rgba(255, 255, 255, 0.16);
+      transition: background-color 150ms ease;
+    }
+
+    .switch.on {
+      background-color: $accent;
+    }
+
+    .switch .knob {
+      min-width: 20px;
+      min-height: 20px;
+      border-radius: 999px;
+      background-color: #ffffff;
+    }
+
+    .slider trough {
+      min-height: 6px;
+      border-radius: 999px;
+      background-color: rgba(255, 255, 255, 0.14);
+    }
+
+    .slider highlight {
+      border-radius: 999px;
+      background-color: $accent;
+    }
+
+    .slider slider {
+      min-width: 16px;
+      min-height: 16px;
+      margin: -5px;
+      border-radius: 999px;
+      background-color: #ffffff;
+    }
+
+    .muted .slider highlight {
+      background-color: $label-3;
     }
 
     .media {
@@ -208,30 +358,15 @@ in {
     }
 
     .art {
-      border-radius: 14px;
-      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 12px;
+      background-color: $fill;
       background-size: cover;
       background-position: center;
     }
 
-    .art.empty {
-      background-color: rgba(255, 255, 255, 0.08);
-    }
-
     .art-icon {
-      font-size: 30px;
-      color: rgba(178, 178, 188, 0.72);
-    }
-
-    .title {
-      font-size: 15px;
-      font-weight: 600;
-      color: #f2f2f7;
-    }
-
-    .artist {
-      font-size: 13px;
-      color: rgba(190, 190, 200, 0.78);
+      font-size: 26px;
+      color: $label-3;
     }
 
     .controls {
@@ -239,59 +374,39 @@ in {
     }
 
     .controls button {
-      font-size: 16px;
-      min-width: 34px;
-      min-height: 34px;
+      font-size: 15px;
+      min-width: 36px;
+      min-height: 36px;
       border-radius: 999px;
-      color: rgba(242, 242, 247, 0.92);
-      background-color: rgba(255, 255, 255, 0.08);
-      transition: background-color 130ms ease, color 130ms ease;
+      background-color: $fill;
+      transition: background-color 150ms ease;
     }
 
     .controls button:hover {
       background-color: rgba(255, 255, 255, 0.16);
-      color: #ffffff;
     }
 
-    .controls .play {
-      font-size: 18px;
-      min-width: 38px;
-      min-height: 38px;
-      color: #161618;
-      background-color: $accent;
-      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35);
-    }
-
+    .controls .play,
     .controls .play:hover {
+      color: $on-accent;
       background-color: $accent;
-      color: #161618;
     }
 
-    .progress trough {
+    .progress trough,
+    .progress progress {
       min-height: 5px;
       border-radius: 999px;
       background-color: rgba(255, 255, 255, 0.14);
     }
 
     .progress progress {
-      min-height: 5px;
-      border-radius: 999px;
       background-color: $accent;
     }
 
     .time {
-      font-size: 11px;
-      color: rgba(190, 190, 200, 0.75);
+      font-size: 12px;
+      color: $label-3;
     }
-  '';
-
-  # The accent and greys come from the wallpaper (matugen, see wallpaper.nix);
-  # Stylix's stand in until the first wallpaper is set.
-  home.activation.ewwColorsDefault = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-    if ! grep -qs "^\$accent" ${colors}; then
-      run mkdir -p ${dir}
-      run install -m 644 ${defaultColors} ${colors}
-    fi
   '';
 
   # A running daemon makes the popup open instantly.
@@ -300,6 +415,8 @@ in {
       Description = "eww widgets daemon";
       PartOf = [ "graphical-session.target" ];
       After = [ "graphical-session.target" ];
+      # It only finds the icons in the font it started with.
+      X-Restart-Triggers = [ "${icons.font}" ];
     };
     Service = {
       ExecStart = "${pkgs.eww}/bin/eww daemon --no-daemonize";

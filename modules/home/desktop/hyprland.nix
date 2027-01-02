@@ -141,6 +141,7 @@ in {
       layerrule = [
         "blur, waybar"
         "ignorealpha 0.2, waybar"
+        "blurpopups, waybar"
         "blur, notifications"
         "ignorezero, notifications"
         "blur, vicinae"

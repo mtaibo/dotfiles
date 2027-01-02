@@ -44,17 +44,15 @@ in {
 
     programs.firefox.profiles.default.settings."layout.css.devPixelsPerPx" = lib.mkForce "0.9";
 
-    programs.waybar.settings.main.tray.icon-size = lib.mkForce 16;
+    programs.waybar.settings.main.tray.icon-size = lib.mkForce 19;
     programs.waybar.style = lib.mkAfter ''
       * { font-size: 14px; }
-      #custom-clock, #custom-temps, #custom-leds, #games, #tray,
-      #custom-bluetooth, #custom-language, #workspaces, #custom-recording,
-      #pulseaudio, #custom-media, #battery, #network {
-        padding: 8px 14px;
-      }
-      #workspaces { padding: 5px 9px; }
-      #workspaces button { padding: 2px 6px; }
-      #workspaces button.active { padding: 2px 10px; }
+      #custom-clock, #custom-media { padding: 8px 14px 8px 12px; }
+      #custom-recording { padding: 8px 9px; }
+      #custom-temps, #custom-language, #network, #battery, #pulseaudio { padding: 4px 10px; }
+      #custom-leds, #custom-minecraft, #custom-fortnite, #custom-bluetooth { padding: 4px 7px; }
+      #workspaces button { padding: 4px 11px; }
+      #workspaces button.active, #workspaces button.active:hover { padding: 4px 15px; }
     '';
   }];
 }
