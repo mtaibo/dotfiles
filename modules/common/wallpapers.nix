@@ -1,17 +1,12 @@
 # The wallpapers SUPER+W cycles through (modules/home/desktop/wallpaper.nix).
-# Mostly dark, low-colour pictures that ship in nixpkgs (KDE Plasma, GNOME and
-# NixOS artwork, all freely licensed), plus my own picks in assets/wallpapers/,
-# grouped by category for the picker's top bar.
+# Plasma's Mountain from nixpkgs, plus my own picks in assets/wallpapers/,
+# grouped by category for the picker's top bar. Entries with a credit above come
+# from Wikimedia Commons, cropped to 16:9 and resized to 5K (4K when the original
+# is smaller or softer).
 # `default` is what Stylix, the lock screen and the login screen fall back to.
 pkgs:
 let
   kde = name: file: "${pkgs.kdePackages.plasma-workspace-wallpapers}/share/wallpapers/${name}/contents/${file}";
-  gnome = name: "${pkgs.gnome-backgrounds}/share/backgrounds/gnome/${name}";
-
-  # swww can't decode JPEG XL, so GNOME's wallpapers are converted once at build time.
-  fromJxl = name: src: pkgs.runCommandLocal "${name}.png" { } ''
-    ${pkgs.imagemagick}/bin/magick ${src} $out
-  '';
 
   stem = name:
     pkgs.lib.removeSuffix ".png"
@@ -22,7 +17,6 @@ let
     { id = "nature"; es = "Naturaleza"; en = "Nature"; }
     { id = "places"; es = "Lugares"; en = "Places"; }
     { id = "space"; es = "Espacio"; en = "Space"; }
-    { id = "abstract"; es = "Abstracto"; en = "Abstract"; }
     { id = "hollow-knight"; es = "Hollow Knight"; en = "Hollow Knight"; }
   ];
 
@@ -36,12 +30,32 @@ let
     { file = "norway-moon.jpg"; title = "Midnight Peak, Norway"; group = "nature"; path = ../../assets/wallpapers/norway-moon.jpg; }
     { file = "norway-dusk.jpg"; title = "Lofoten Dusk"; group = "nature"; path = ../../assets/wallpapers/norway-dusk.jpg; }
     { file = "norway-aurora.jpg"; title = "Nordic Aurora"; group = "nature"; path = ../../assets/wallpapers/norway-aurora.jpg; }
-    { file = "darkest-hour.jpg"; title = "Darkest Hour"; group = "nature"; path = kde "DarkestHour" "images/2560x1440.jpg"; }
-    { file = "forest-path.jpg"; title = "Forest Path"; group = "nature"; path = kde "Path" "images/2560x1440.jpg"; }
-    { file = "cold-ripple.jpg"; title = "Cold Ripple"; group = "nature"; path = kde "ColdRipple" "images/2560x1600.jpg"; }
-    { file = "dark-peaks.jpg"; title = "Dark Peaks"; group = "nature"; path = ../../assets/wallpapers/dark-peaks.jpg; }
     { file = "glacier-lake.jpg"; title = "Glacier Lake"; group = "nature"; path = ../../assets/wallpapers/glacier-lake.jpg; }
     { file = "black-sand.jpg"; title = "Black Sand"; group = "nature"; path = ../../assets/wallpapers/black-sand.jpg; }
+    # Wolfgang Moroder, CC BY-SA 3.0: File:Odles da Seceda da duman tl nibl Gherdëina.jpg
+    { file = "seceda.jpg"; title = "Seceda, Dolomites"; group = "nature"; path = ../../assets/wallpapers/seceda.jpg; }
+    # Wolfgang Moroder, CC BY-SA 3.0: File:Drei Zinnen Tre Cime di Lavaredo Dolomites.jpg
+    { file = "tre-cime.jpg"; title = "Tre Cime, Dolomites"; group = "nature"; path = ../../assets/wallpapers/tre-cime.jpg; }
+    # Nir B. Gurung, CC BY-SA 4.0: File:Sunset view of Everest.jpg
+    { file = "everest.jpg"; title = "Everest at Sunset"; group = "nature"; path = ../../assets/wallpapers/everest.jpg; }
+    # Nicola Beltraminelli, CC BY-SA 3.0: File:Aux aurores sur la Cresta Signal.jpg
+    { file = "cresta-signal.jpg"; title = "Cresta Signal, Alps"; group = "nature"; path = ../../assets/wallpapers/cresta-signal.jpg; }
+    # Pedro Szekely, CC BY-SA 2.0: File:Cuernos del Paine in Torres del Paine National Park.jpg
+    { file = "torres-del-paine.jpg"; title = "Torres del Paine"; group = "nature"; path = ../../assets/wallpapers/torres-del-paine.jpg; }
+    # Frank Schulenburg, CC BY-SA 4.0: File:North face of Mount Shasta at sunset-2175.jpg
+    { file = "mount-shasta.jpg"; title = "Mount Shasta"; group = "nature"; path = ../../assets/wallpapers/mount-shasta.jpg; }
+    # Jakub Fryš, CC BY-SA 4.0: File:Lake in Dome Creek.jpg
+    { file = "dome-creek.jpg"; title = "Dome Creek, Canada"; group = "nature"; path = ../../assets/wallpapers/dome-creek.jpg; }
+    # Neuropape, CC BY-SA 4.0: File:Cappella del lago di Braies.jpg
+    { file = "lago-di-braies.jpg"; title = "Lago di Braies"; group = "nature"; path = ../../assets/wallpapers/lago-di-braies.jpg; }
+    # Johannes Groll, CC0: File:Lofoten, Norway (Unsplash).jpg
+    { file = "lofoten-aurora.jpg"; title = "Lofoten Aurora"; group = "nature"; path = ../../assets/wallpapers/lofoten-aurora.jpg; }
+    # Sergey Pesterev, CC BY-SA 4.0: File:Ogoy island in winter.jpg
+    { file = "baikal-ice.jpg"; title = "Baikal Ice"; group = "nature"; path = ../../assets/wallpapers/baikal-ice.jpg; }
+    # Donatas Dabravolskas, CC BY-SA 4.0: File:Sweet Bread Mountain.jpg
+    { file = "praia-vermelha.jpg"; title = "Praia Vermelha, Rio"; group = "nature"; path = ../../assets/wallpapers/praia-vermelha.jpg; }
+    # Jar.ciurus, CC BY 3.0: File:Plaza Pustkowo 1.jpg
+    { file = "baltic-coast.jpg"; title = "Baltic Coast"; group = "nature"; path = ../../assets/wallpapers/baltic-coast.jpg; }
 
     # Places (Apple Park, San Francisco & landmarks)
     { file = "apple-park-ring.jpg"; title = "Apple Park Aerial"; group = "places"; path = ../../assets/wallpapers/apple-park-ring.jpg; }
@@ -50,24 +64,30 @@ let
     { file = "sf-golden-gate-fog.jpg"; title = "Golden Gate Fog"; group = "places"; path = ../../assets/wallpapers/sf-golden-gate-fog.jpg; }
     { file = "sf-golden-gate-sunset.jpg"; title = "Golden Gate Dusk"; group = "places"; path = ../../assets/wallpapers/sf-golden-gate-sunset.jpg; }
     { file = "sf-bay-twilight.jpg"; title = "San Francisco Bay"; group = "places"; path = ../../assets/wallpapers/sf-bay-twilight.jpg; }
-    { file = "bay-bridge.jpg"; title = "Bay Bridge Night"; group = "places"; path = ../../assets/wallpapers/bay-bridge.jpg; }
     { file = "fog-castle.jpg"; title = "Eltz Castle"; group = "places"; path = ../../assets/wallpapers/fog-castle.jpg; }
+    # Superbass, CC BY-SA 4.0: File:2024-11-17-Lower Manhattan-0593.jpg
+    { file = "manhattan-dusk.jpg"; title = "Manhattan Dusk"; group = "places"; path = ../../assets/wallpapers/manhattan-dusk.jpg; }
+    # Giles Laurent, CC BY-SA 4.0: File:001 Chateau de Chillon and Dents du Midi Photo by Giles Laurent.jpg
+    { file = "chillon-castle.jpg"; title = "Chillon Castle"; group = "places"; path = ../../assets/wallpapers/chillon-castle.jpg; }
+    # Ansgar Koreng, CC BY-SA 4.0: File:Rubjerg Knude Fyr, Hjørring, Denmark, 1807072231, ako.jpg
+    { file = "rubjerg-knude.jpg"; title = "Rubjerg Knude Lighthouse"; group = "places"; path = ../../assets/wallpapers/rubjerg-knude.jpg; }
+    # King of Hearts, CC BY-SA 4.0: File:Forrest Gump Point Monument Valley November 2018 001.jpg
+    { file = "monument-valley.jpg"; title = "Monument Valley"; group = "places"; path = ../../assets/wallpapers/monument-valley.jpg; }
 
     # Space
     { file = "space-saturn.jpg"; title = "Saturn"; group = "space"; path = ../../assets/wallpapers/space-saturn.jpg; }
-    { file = "space-carina.jpg"; title = "Cosmic Cliffs"; group = "space"; path = ../../assets/wallpapers/space-carina.jpg; }
-    { file = "space-tarantula.jpg"; title = "Tarantula Nebula"; group = "space"; path = ../../assets/wallpapers/space-tarantula.jpg; }
-    { file = "space-jwst.jpg"; title = "James Webb"; group = "space"; path = ../../assets/wallpapers/space-jwst.jpg; }
-    { file = "space-iss-earth.jpg"; title = "Earth from Orbit"; group = "space"; path = ../../assets/wallpapers/space-iss-earth.jpg; }
-    { file = "space-galaxies.jpg"; title = "Spiral Galaxies"; group = "space"; path = ../../assets/wallpapers/space-galaxies.jpg; }
-
-    # Abstract
-    { file = "monterey-dark.jpg"; title = "Monterey Dark"; group = "abstract"; path = ../../assets/wallpapers/monterey-dark.jpg; }
-    { file = "bigsur-dark.jpg"; title = "Big Sur Dark"; group = "abstract"; path = ../../assets/wallpapers/bigsur-dark.jpg; }
-    { file = "ventura-dark.jpg"; title = "Ventura Dark"; group = "abstract"; path = ../../assets/wallpapers/ventura-dark.jpg; }
-    { file = "glass-chip.png"; title = "Glass Chip"; group = "abstract"; path = fromJxl "glass-chip" (gnome "glass-chip-d.jxl"); }
-    { file = "curvy.png"; title = "Curvy"; group = "abstract"; path = fromJxl "curvy" (gnome "curvy-d.jxl"); }
-    { file = "nineish-dark-gray.png"; title = "NixOS Dark"; group = "abstract"; path = pkgs.nixos-artwork.wallpapers.nineish-dark-gray.gnomeFilePath; }
+    # NASA, Public domain: File:Earthset (art002e009288).jpg
+    { file = "space-earthset.jpg"; title = "Earthset, Artemis II"; group = "space"; path = ../../assets/wallpapers/space-earthset.jpg; }
+    # NASA, Public domain: File:The Edge of Two Worlds (art002e009285).jpg
+    { file = "space-moon-earth.jpg"; title = "Moon and Earth, Artemis II"; group = "space"; path = ../../assets/wallpapers/space-moon-earth.jpg; }
+    # Lviatour, CC BY-SA 4.0: File:Eclipse-totale-2026-couronne-Luc-Viatour.jpg
+    { file = "space-eclipse.jpg"; title = "Total Eclipse 2026"; group = "space"; path = ../../assets/wallpapers/space-eclipse.jpg; }
+    # NASA's Scientific Visualization Studio, Public domain: File:The Rich Color Variations of Pluto (SVS30695).tiff
+    { file = "space-pluto.jpg"; title = "Pluto"; group = "space"; path = ../../assets/wallpapers/space-pluto.jpg; }
+    # NASA/JPL-Caltech/SwRI/MSSS, Public domain: File:Jovian Tempest.tif
+    { file = "space-jupiter.jpg"; title = "Jovian Tempest"; group = "space"; path = ../../assets/wallpapers/space-jupiter.jpg; }
+    # NASA/ESA and the Hubble Heritage Team, Public domain: File:M104 ngc4594 sombrero galaxy hi-res.jpg
+    { file = "space-sombrero.jpg"; title = "Sombrero Galaxy"; group = "space"; path = ../../assets/wallpapers/space-sombrero.jpg; }
 
     # Hollow Knight
     { file = "hollow-knight-cliffs.jpg"; title = "Howling Cliffs"; group = "hollow-knight"; path = ../../assets/wallpapers/hollow-knight-cliffs.jpg; }
