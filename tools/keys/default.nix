@@ -4,4 +4,6 @@
 # (programs._1password) and its app lets in. Only on Miguel's account.
 { pkgs, ... }: {
   home.packages = [ (import ../lib { inherit pkgs; } "keys" { }) ];
+  # tpcloud fills in its two-step code from here, if 1Password is open in that terminal.
+  home.sessionVariables.TPCLOUD_CODE_COMMAND = "keys --code tpcloud";
 }

@@ -732,9 +732,28 @@ def quick(name: str, part: str) -> int:
     return 0
 
 
+def hand_code(name: str) -> int:
+    """`keys --code tpcloud`: prints the two-step code for another program to fill in.
+
+    It never asks for anything: only if this terminal already has permission and there's a single login it can be.
+    """
+    vault = Vault()
+    if not vault.is_open():
+        raise Locked
+    found = [e for e in matching(vault.entries(), name) if e.kind == LOGIN]
+    exact = [e for e in found if plain(e.name) == plain(name)]
+    chosen = exact if len(exact) == 1 else found
+    if len(chosen) != 1:
+        raise Trouble(f"{'Hay varias' if chosen else 'No hay ninguna'} con «{name}»")
+    print(vault.code(chosen[0])[0])
+    return 0
+
+
 def main(argv: list[str]) -> int:
     if argv == ["--clear"]:
         return clear_later()
+    if len(argv) == 2 and argv[0] == "--code":
+        return hand_code(argv[1])
     if argv and argv[0] in ("-h", "--help", "help"):
         print(USAGE)
         return 0
