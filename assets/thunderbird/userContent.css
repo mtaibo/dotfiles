@@ -42,3 +42,111 @@
   html, body { background: transparent !important; color: var(--p-05) !important; }
   body { margin: 12px max(20px, (100vw - 780px) / 2) !important; }
 }
+
+/* Several messages selected, or a whole conversation: the list's look. It is a
+   page inside the window, so userChrome.css doesn't reach it, and it only takes
+   images from Thunderbird: the icons are its own. */
+@-moz-document url-prefix("chrome://messenger/content/multimessageview.xhtml") {
+  :root {
+    --line: rgba(255, 255, 255, 0.07);
+    --fill: rgba(255, 255, 255, 0.08);
+    /* The same column as a message's. */
+    --column: max(20px, (100vw - 780px) / 2);
+    color-scheme: dark !important;
+  }
+  :root, body { background: transparent !important; color: var(--p-05) !important; }
+
+  #headingWrapper {
+    padding: 16px var(--column) 10px !important;
+    background: transparent !important;
+    border: 0 !important;
+  }
+  #heading { font-size: 1.35rem !important; font-weight: 700 !important; }
+  #summarySubtitle { font-size: 0.9rem !important; font-weight: 400 !important; color: var(--p-03) !important; }
+  /* Actions as icons; their names are in the tooltip. */
+  .message-header-view-button, #starMessageButton {
+    appearance: none !important;
+    box-sizing: border-box !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    inline-size: 32px !important;
+    min-inline-size: 32px !important;
+    block-size: 32px !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: transparent !important;
+    border: 0 !important;
+    border-radius: 8px !important;
+    box-shadow: none !important;
+    color: var(--p-04) !important;
+    &[hidden] { display: none !important; }
+    &:hover { background: var(--fill) !important; color: var(--p-07) !important; }
+    & .toolbarbutton-text { display: none !important; }
+    & :is(.toolbarbutton-icon, img) { inline-size: 20px !important; block-size: 20px !important; margin: 0 !important; padding: 0 !important; }
+  }
+
+  #content { padding: 0 calc(var(--column) - 12px) 20px !important; }
+  #messageList > li {
+    margin: 0 !important;
+    padding: 12px !important;
+    border: 0 !important;
+    border-radius: 10px !important;
+    & + li::after {
+      content: "";
+      position: absolute;
+      inset: 0 12px auto;
+      border-block-start: 1px solid var(--line);
+    }
+    &:hover { background: rgba(255, 255, 255, 0.05) !important; }
+    &.unread::before {
+      content: "" !important;
+      inset: 20px auto auto -1px !important;
+      inline-size: 8px;
+      block-size: 8px;
+      border-radius: 50%;
+      background: var(--p-0D);
+    }
+    & > .star { inset: 14px 12px auto auto !important; }
+    &.starred > .item-header { padding-inline-end: 24px !important; }
+  }
+  .item-header { padding: 0 !important; font-size: 1rem !important; }
+  /* Who it is from goes first, then the subject, each on a line of its own. */
+  .item-header:has(.subject) {
+    flex-direction: column-reverse !important;
+    align-items: stretch !important;
+    gap: 4px !important;
+  }
+  .item-header .left-block { min-inline-size: 0 !important; }
+  .item-header .author {
+    inline-size: auto !important;
+    font-weight: 500 !important;
+    color: var(--p-05) !important;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .item-header .subject { font-weight: 400 !important; color: var(--p-04) !important; text-decoration: none !important; }
+  .unread .author { font-weight: 700 !important; color: var(--p-07) !important; }
+  .unread .subject { font-weight: 500 !important; color: var(--p-05) !important; }
+  /* The whole row opens the message, not only its subject. */
+  .item-header .link::after { content: ""; position: absolute; inset: 0; z-index: 1; }
+  .item-header .link:focus-visible { outline: none !important; }
+  #messageList > li:has(.link:focus-visible) { outline: 2px solid var(--p-0D) !important; outline-offset: -2px; }
+  .date, .count { flex: none; font-size: 0.85rem !important; font-weight: 400 !important; color: var(--p-03) !important; }
+  .tag { border-radius: 6px !important; padding: 3px 6px !important; font-size: 0.8rem !important; }
+  .snippet {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+    margin-block-start: 4px !important;
+    font-size: 0.9rem !important;
+    line-height: 1.45;
+    color: var(--p-03) !important;
+    &:empty { display: none !important; }
+  }
+  /* How much they take up says nothing; that not all of them are shown, does. */
+  #size { display: none !important; }
+  #footer { padding: 12px !important; font-size: 0.9rem !important; }
+}

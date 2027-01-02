@@ -82,6 +82,25 @@
     }
   };
 
+  // The summary of several messages writes "Name <address>" and, when it finds
+  // no text in a message, only dots: the name is enough, and no dots.
+  const tidySummary = (win, list) => {
+    const tidy = () => {
+      for (const author of list.querySelectorAll(".author")) {
+        const name = author.textContent.match(/^\s*"?(.*?)"?\s*<[^<>]*>\s*$/)?.[1];
+        if (name) {
+          author.textContent = name;
+        }
+      }
+      for (const snippet of list.querySelectorAll(".snippet")) {
+        if (/^[\s.\u2026]+$/.test(snippet.textContent)) {
+          snippet.textContent = "";
+        }
+      }
+    };
+    new win.MutationObserver(tidy).observe(list, { childList: true, subtree: true, characterData: true });
+  };
+
   Services.obs.addObserver(win => {
     win.addEventListener("DOMContentLoaded", () => {
       try {
@@ -91,6 +110,14 @@
         if (message) {
           showGlass(message);
           fitMessages(win, message);
+        }
+        const summary = doc.getElementById("multiMessageBrowser");
+        const summaryList = doc.getElementById("messageList");
+        if (summary) {
+          showGlass(summary);
+        }
+        if (summaryList) {
+          tidySummary(win, summaryList);
         }
         if (editor) {
           showGlass(editor);
