@@ -28,7 +28,9 @@ KINDS = {
     LOGIN: "", "PASSWORD": "contraseña", "SECURE_NOTE": "nota", "CREDIT_CARD": "tarjeta", "IDENTITY": "identidad", "SSH_KEY": "clave SSH",
     "API_CREDENTIAL": "clave de API", "DOCUMENT": "documento", "BANK_ACCOUNT": "banco", "SERVER": "servidor", "WIRELESS_ROUTER": "wifi",
 }
-NO_ACCOUNT = "Falta conectar 1Password: en su app, Settings > Developer > «Integrate with 1Password CLI»"
+NO_ACCOUNT = "Falta conectar 1Password. Abre su app con la cuenta iniciada y activa:" + (
+    "" if MAC else "\n      Settings > Security > «Unlock using system authentication»"
+) + "\n      Settings > Developer > «Integrate with 1Password CLI»"
 
 USAGE = """uso: keys                    abre el menú
      keys <nombre>           copia su contraseña
@@ -114,6 +116,9 @@ class Vault:
                 raise Trouble("Sigue abierta en esta terminal: bloquéala en la app de 1Password")
 
     def entries(self, fresh: bool = False) -> list[Entry]:
+        # Without an account, `op` asks to add one straight on the terminal, over the menu, and waits. This only looks.
+        if not self.op("account", "list"):
+            raise NoAccount
         items = self.op("item", "list", *(["--cache=false"] if fresh else [])) or []
         found = [Entry(
             item["id"], item.get("title") or "(sin nombre)", item["category"],
