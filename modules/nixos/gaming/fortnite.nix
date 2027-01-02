@@ -12,6 +12,9 @@ let
     else
       pkgsUnstable.heroic;
 
+  # The exact Legendary build Heroic drives, so both read the same config and install.
+  legendary = "${pkgsUnstable.heroic-unwrapped}/share/heroic/resources/app.asar.unpacked/build/bin/x64/linux/legendary";
+
   # Heroic environment variables Fortnite needs (brain: projects/dotfiles/eac-fortnite.md).
   fortniteEnv = [
     { key = "WINE_CPU_TOPOLOGY"; value = "16:0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15"; }
@@ -29,6 +32,7 @@ let
     name = "fortnite";
     runtimeInputs = with pkgs; [
       coreutils
+      gnugrep
       jq
       procps
       zenity
@@ -92,10 +96,73 @@ let
           hyprctl dispatch focuswindow class:steam_app_0 >/dev/null || true
           exit 0
         fi
+        # Update Fortnite before Heroic opens, with a progress window, so the
+        # launch never stalls on a hidden download. Skipped when Heroic is
+        # already running, since two Legendary processes can't share the install.
+        if [ -f "$games" ] && ! pgrep -u "$uid" -if heroic >/dev/null; then
+          log=$(mktemp)
+          LEGENDARY_CONFIG_PATH="''${XDG_CONFIG_HOME:-$HOME/.config}/heroic/legendaryConfig/legendary" \
+            ${legendary} update Fortnite -y --skip-sdl >"$log" 2>&1 &
+          lpid=$!
+          fifo="$log.fifo"
+          mkfifo "$fifo"
+          # Feeds the window: Legendary's log turned into zenity's percent and text lines.
+          {
+            echo "# Checking for Fortnite updates…"
+            speed=""
+            tail -n +1 -f --pid="$lpid" "$log" | while IFS= read -r line; do
+              case "$line" in
+                *"Download size:"*)
+                  size=''${line#*Download size: }
+                  echo "# Downloading the Fortnite update (''${size%% (*})…" ;;
+                *"+ Download"*)
+                  speed=''${line#*- }
+                  speed=" · ''${speed%% (raw)*}" ;;
+                *"= Progress:"*)
+                  pct=''${line#*Progress: }
+                  pct=''${pct%%.*}
+                  case "$pct" in ""|*[!0-9]*) continue ;; esac
+                  if [ "$pct" -gt 99 ]; then pct=99; fi
+                  echo "$pct"
+                  echo "# Updating Fortnite: $pct%$speed · ''${line##*ETA: } left" ;;
+              esac
+            done
+            echo 100
+          } >"$fifo" 2>/dev/null &
+          if ! zenity --progress --title=Fortnite --width=440 --percentage=0 \
+                --auto-close --text="Checking for Fortnite updates…" <"$fifo" 2>/dev/null; then
+            kill "$lpid" 2>/dev/null || true
+            wait 2>/dev/null || true
+            rm -f "$log" "$fifo"
+            notify-send -i fortnite Fortnite "Update paused; it picks up where it left off next time"
+            exit 0
+          fi
+          if ! wait "$lpid"; then
+            cp "$log" "''${XDG_STATE_HOME:-$HOME/.local/state}/fortnite-update.log"
+            rm -f "$log" "$fifo"
+            notify-send -i fortnite Fortnite "The update failed, opening Heroic"
+            exec heroic
+          fi
+          wait 2>/dev/null || true
+          rm -f "$log" "$fifo"
+        fi
+
         heroic "heroic://launch?appName=Fortnite&runner=legendary" >/dev/null 2>&1 &
 
-        for _ in $(seq 180); do
+        # Wait up to 180 s for the game. Time spent while Heroic itself
+        # downloads doesn't count, and then Heroic is shown instead of killed.
+        waited=0
+        shown=0
+        while [ "$waited" -lt 180 ]; do
           pgrep -u "$uid" -f "$game" >/dev/null && break
+          if pgrep -u "$uid" -f 'legendary (update|install|repair) ' >/dev/null; then
+            if [ "$shown" = 0 ]; then
+              heroic >/dev/null 2>&1 &
+              shown=1
+            fi
+          else
+            waited=$((waited + 1))
+          fi
           sleep 1
         done
         if ! pgrep -u "$uid" -f "$game" >/dev/null; then
