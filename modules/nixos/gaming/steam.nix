@@ -180,6 +180,10 @@ in {
       remotePlay.openFirewall = true;
       localNetworkGameTransfers.openFirewall = true;
       package = pkgs.steam.override {
+        # The theme gets in through Chromium's debugging port (home/desktop/steam.nix).
+        # It only listens on this computer, one per account so that two sessions
+        # don't clash, but any program running here can use it.
+        extraArgs = "-cef-enable-debugging -devtools-port $((37080 + UID))";
         extraEnv = {
           PROTON_ENABLE_NVAPI = "1";
           PROTON_DLSS_UPGRADE = "1";

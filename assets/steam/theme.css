@@ -1,0 +1,115 @@
+/* Steam's look. Loaded into every one of its windows by theme.js, which already
+   moves its colours to the palette and its font to ours; here go the glass and the
+   shapes. Steam's class names are hashes: if an update changes one, that piece
+   goes back to Steam's shape, in our colours. To find them, open
+   http://localhost:38080 in Chrome (37080 + the user's id). The palette (--p-*)
+   comes from modules/home/desktop/steam.nix. */
+
+:root {
+  --line: rgba(255, 255, 255, 0.07);
+  --hover: rgba(255, 255, 255, 0.05);
+  --fill: rgba(255, 255, 255, 0.08);
+  --fill-strong: rgba(255, 255, 255, 0.12);
+}
+
+/* ---- Glass: the window's colour goes on the root, and what Steam paints over
+   it goes away. Only windows made see-through (theme.js) have .glass ---- */
+
+html.glass { background: var(--p-window) !important; }
+.glass body, .glass #popup_target,
+/* main window: frame, top bar, strip under it, bottom bar, divider */
+.glass .q3O-Z2poN58-, .glass .d6lC1DgobB8-, .glass ._1vRnipgcEJM-, .glass ._--1xTZwIX4E-, .glass .O6-bj2KvXcU-,
+/* library: sidebar and its header, right side, home and its sections */
+.glass .jsz9DAW75D8-, .glass .OMX-rn-oGME-, .glass ._5vCM-W9orgY-, .glass .CejrUD0B-k8-, .glass .txLryFC2Jig-, .glass .-Jz-lDb1AVM-,
+/* a game's page */
+.glass .xOfwJtO8ewM-, .glass .HXrEg6CEJKI-,
+/* downloads */
+.glass .kBw3oxuz7a0-, .glass .qydqUDB15Ng-,
+/* settings */
+.glass .OrbQbwXDhqM-, .glass .DzZHob0k3yg-, .glass .rLxoT9L8pa8-,
+/* friends */
+.glass .friendListHeaderContainer, .glass .friendlistListContainer, .glass .chatRoomListContainer, .glass .friendListFooter {
+  background: transparent !important;
+  box-shadow: none !important;
+}
+.O6-bj2KvXcU- { border: 0 !important; }
+/* the blue light along the top of the focused window */
+.title-area-highlight, .singleWindowFocusBar, .qDzIu8nyxQg- { display: none !important; }
+
+/* ---- Top bar ---- */
+
+._7Ncqx72nJZs- { text-transform: none !important; font-weight: 600 !important; letter-spacing: -0.01em !important; }
+/* news, notifications, account */
+._3pKfin8hHyw-, .VqBHOVNze5M- { border-radius: 99px !important; background: var(--fill) !important; overflow: hidden; }
+._3pKfin8hHyw-:hover, .VqBHOVNze5M-:hover { background: var(--fill-strong) !important; }
+
+/* ---- Library: sidebar ---- */
+
+.uht8-6ZJUF0- { background: var(--hover) !important; border-radius: 16px !important; overflow: hidden; }
+.B9s47JCLQwQ- { background: var(--fill) !important; border-radius: 10px !important; }
+.B9s47JCLQwQ-:hover { background: var(--fill-strong) !important; }
+.B9s47JCLQwQ- .ABwOYJ-0s1c- { display: none !important; }
+.RcfQhG7l5pc-, .jMO7czlJARs- { background: var(--fill) !important; border-radius: 10px !important; }
+.MSDmMwRUhl8- { background: none !important; }
+.MSDmMwRUhl8- .YLKRbLP83xg- { color: var(--p-04) !important; }
+.-RwMs73Mz64- { border-radius: 8px !important; }
+.-RwMs73Mz64-.ODPRTCMa5g0- { background: var(--fill-strong) !important; box-shadow: none !important; }
+
+/* ---- Library: covers and news ---- */
+
+._8yMpZzQWXLQ-, .FMp8QXopEyQ-, ._2lU-ntI3l8M-, ._2lU-ntI3l8M- img, .mWdALOLaxxc-, .SQgIESHEBZ8- { border-radius: 12px !important; }
+._2lU-ntI3l8M-, .mWdALOLaxxc- { overflow: hidden !important; }
+/* the shine that crosses a cover */
+._8yMpZzQWXLQ- .v5XBFr0lxVs- { display: none !important; }
+.gqnK7zNeRhA- { background: var(--p-0D) !important; color: #161618 !important; }
+
+/* ---- A game's page ---- */
+
+/* Play, Install, Stop: a pill in its own colour */
+.KdVXoRuMVqo- { border-radius: 99px !important; overflow: hidden; }
+/* the haze of the picture ends in a hard line once the page is see-through */
+.glass .PbWfCuawz0Q- { -webkit-mask-image: linear-gradient(#000 60%, transparent) !important; }
+/* links under the picture, panels at the right, news */
+.EbDIB4Z1fD4-, .iu02kPaiRx4-, .ZuNCnLlCLBQ-, .Mfwu5QaGDfk-, .mfVnvBmTnpI- {
+  background: var(--hover) !important;
+  border: 0 !important;
+  border-image: none !important;
+  border-radius: 14px !important;
+  box-shadow: none !important;
+}
+/* …but not what only wraps others: the activity column and each story */
+.EbDIB4Z1fD4-:has(.iu02kPaiRx4-), .iu02kPaiRx4-, .Mfwu5QaGDfk- { background: none !important; }
+.iu02kPaiRx4- img { border-radius: 10px !important; }
+.LE4X3Zn4Gq0- { display: none !important; }
+.xHIANR30EtQ- { background: var(--hover) !important; border-radius: 14px 14px 0 0 !important; }
+.xHIANR30EtQ- + .EbDIB4Z1fD4- { border-radius: 0 0 14px 14px !important; }
+textarea, ._3hcvNUmPUSU- { background: var(--fill) !important; border: 0 !important; border-radius: 10px !important; box-shadow: none !important; }
+
+/* ---- Settings ---- */
+
+.rB0bL-tvRQQ-.mSrabfQ3MsQ- { background: var(--fill-strong) !important; border-radius: 10px !important; }
+.glass .PageListColumn { background: var(--hover) !important; }
+.kwxrGJQL5-4-, .PLRYQBNjnYw- { background: var(--hover) !important; border-radius: 12px !important; }
+.PLRYQBNjnYw-:hover { background: var(--fill-strong) !important; }
+
+/* ---- Friends ---- */
+
+.glass .friendsListSectionTitle, .glass .friendTab.activeTab { background: var(--fill) !important; }
+.doqBDS-zTtg-, .DHv28C3kLqY- { display: none !important; }
+
+/* ---- Menus and controls ---- */
+
+.DialogButton { border-radius: 99px !important; }
+.PLRYQBNjnYw-.DialogButton { border-radius: 14px !important; }
+.DialogDropDown { border-radius: 99px !important; overflow: hidden !important; }
+.DialogDropDown_CurrentDisplay, .DialogDropDown_Arrow { border-radius: 0 !important; }
+.JFSzUCtMXFw- {
+  background: rgba(44, 44, 46, 0.97) !important;
+  border: 1px solid var(--fill-strong) !important;
+  border-radius: 12px !important;
+  overflow: hidden;
+}
+.n2n5yuvfD-s- { background: none !important; padding: 5px !important; }
+.JFSzUCtMXFw- hr { background: var(--line) !important; border-color: var(--line) !important; }
+.contextMenuItem { border-radius: 8px !important; }
+.contextMenuItem:hover { background: var(--fill-strong) !important; color: var(--p-06) !important; }

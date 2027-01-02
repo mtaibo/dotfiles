@@ -14,6 +14,7 @@
     ./netflix-pip.nix
     ./obs.nix
     ./screenrec.nix
+    ./steam.nix
     ./tpcloud.nix
     ./vicinae.nix
     ./wallpaper.nix
