@@ -192,7 +192,8 @@ in {
       }
       /* TPCloud draws its own glass once told that the tab is see-through. What
          isn't one of its pages (a file opened in a tab) keeps a solid background. */
-      @-moz-document url-prefix("https://cloud.migueltaibo.com/"), url-prefix("https://cloud.migueltaibo.com:8444/") {
+      @-moz-document url-prefix("https://cloud.migueltaibo.com/"), url-prefix("https://cloud.migueltaibo.com:8444/"),
+        url-prefix("https://cloud.local/"), url-prefix("https://tpcloud.local/") {
         :root { --see-through: 1 !important; }
         :root:not(.see-through) { background-color: Canvas; }
       }

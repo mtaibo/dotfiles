@@ -12,6 +12,8 @@
     "https://web.telegram.org/a/",
     "https://cloud.migueltaibo.com/",
     "https://cloud.migueltaibo.com:8444/", // TPDot
+    "https://cloud.local/", // TPCloud at home
+    "https://tpcloud.local/",
     "about:preferences",
     "about:addons",
     "about:config",
